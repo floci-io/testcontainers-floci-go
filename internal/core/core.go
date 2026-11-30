@@ -6,7 +6,6 @@ package core
 import (
 	"context"
 	"crypto/rand"
-	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -53,17 +52,23 @@ const NamespaceLabel = "floci_namespace"
 
 // Descriptor holds the facts that tell one Floci emulator apart from another.
 type Descriptor struct {
-	Name           string // short cloud name, e.g. "aws"
-	DefaultImage   string // e.g. "floci/floci:latest"
-	Port           int    // the emulator's single edge port
-	EnvPrefix      string // e.g. "FLOCI_" or "FLOCI_AZ_"
-	HealthPath     string // answers 200 once the emulator is ready
-	ResetPath      string // wipes all state on POST; empty if the cloud has none
-	LogLevelEnv    string // env var that sets the emulator's log level
-	MockSetting    string // a service's mock switch; "MOCK" when empty
-	StartupTimeout time.Duration
-	SocketServices []SocketService
-	HostSettings   []HostSetting
+	Name         string // short cloud name, e.g. "aws"; the `cloud` its health answer carries
+	DefaultImage string // e.g. "floci/floci:latest"
+	Port         int    // the emulator's single edge port
+	EnvPrefix    string // e.g. "FLOCI_" or "FLOCI_AZ_"
+	// LegacyPaths are the control-plane paths of images older than the first release serving
+	// the /_floci contract (ContractPaths), used only after the contract health path answered
+	// 404 (see ControlPlane). Empty means a pre-contract image does not serve that path.
+	LegacyPaths ControlPaths
+	// TLSCertNeedsTLS makes TLSCertificate fail without asking the emulator when the container
+	// was not started with TLS on (TLSEnabledEnv). On aws a 404 on the contract certificate path
+	// then reliably means a pre-contract image, which serves the certificate as ca.pem.
+	TLSCertNeedsTLS bool
+	LogLevelEnv     string // env var that sets the emulator's log level
+	MockSetting     string // a service's mock switch; "MOCK" when empty
+	StartupTimeout  time.Duration
+	SocketServices  []SocketService
+	HostSettings    []HostSetting
 }
 
 // PortSpec is the edge port in testcontainers' "4566/tcp" form.
@@ -83,17 +88,16 @@ func (d Descriptor) TLSEnabled(env map[string]string) bool {
 	return strings.EqualFold(env[d.TLSEnabledEnv()], "true")
 }
 
-// healthWait waits for the health path to answer 200 on the edge port, over HTTPS when https is
-// set. The HTTPS probe does not validate the certificate, which is self-signed by default.
-func (d Descriptor) healthWait(https bool) *wait.HTTPStrategy {
-	strategy := wait.ForHTTP(d.HealthPath).
-		WithPort(d.PortSpec()).
-		WithStatusCodeMatcher(func(status int) bool { return status == http.StatusOK }).
-		WithStartupTimeout(d.StartupTimeout)
-	if https {
-		strategy = strategy.WithTLS(true, &tls.Config{InsecureSkipVerify: true}).WithAllowInsecure(true)
+// healthWait waits for the control plane's health path to answer 200 on the edge port, over
+// HTTPS when https is set, detecting a pre-contract image on the way (see ControlPlane).
+func (d Descriptor) healthWait(control *ControlPlane, https bool) *HealthStrategy {
+	return &HealthStrategy{
+		control:      control,
+		port:         d.PortSpec(),
+		https:        https,
+		timeout:      d.StartupTimeout,
+		pollInterval: 100 * time.Millisecond,
 	}
-	return strategy
 }
 
 // ServiceEnv is the env var of one service setting, e.g. ServiceEnv("SQS", "ENABLED").
@@ -147,6 +151,9 @@ type Request struct {
 	Ports            []int
 	DockerSocket     *bool // nil: detect from the final env; otherwise forced on or off
 	DedicatedNetwork bool
+	// Control is the container's control-plane state, shared by its readiness waits and its
+	// Reset and TLS certificate calls. Run sets it; Options makes a fresh one when it is nil.
+	Control *ControlPlane
 }
 
 // NeedsDockerSocket reports whether the socket is mounted for the given final env.
@@ -164,6 +171,10 @@ func (r Request) NeedsDockerSocket(env map[string]string) bool {
 // sync with the emulator.
 func (r Request) Options(network *testcontainers.DockerNetwork, customizers []testcontainers.ContainerCustomizer) ([]testcontainers.ContainerCustomizer, *map[string]string) {
 	d := r.Descriptor
+	control := r.Control
+	if control == nil {
+		control = NewControlPlane(d)
+	}
 	exposedPorts := make([]string, 0, len(r.Ports))
 	for _, port := range r.Ports {
 		exposedPorts = append(exposedPorts, fmt.Sprintf("%d/tcp", port))
@@ -172,7 +183,7 @@ func (r Request) Options(network *testcontainers.DockerNetwork, customizers []te
 	opts := []testcontainers.ContainerCustomizer{
 		testcontainers.WithExposedPorts(exposedPorts...),
 		testcontainers.WithEnv(maps.Clone(r.Env)),
-		testcontainers.WithWaitStrategy(d.healthWait(false)),
+		testcontainers.WithWaitStrategy(d.healthWait(control, false)),
 	}
 	if network != nil {
 		opts = append(opts, tcnetwork.WithNetwork(nil, network))
@@ -190,9 +201,9 @@ func (r Request) Options(network *testcontainers.DockerNetwork, customizers []te
 			// HTTPS listener is up, and TLS handshakes fail in between. Wait for HTTPS as well,
 			// after whatever else the request waits for.
 			if req.WaitingFor == nil {
-				req.WaitingFor = d.healthWait(true)
+				req.WaitingFor = d.healthWait(control, true)
 			} else {
-				req.WaitingFor = wait.ForAll(req.WaitingFor, d.healthWait(true))
+				req.WaitingFor = wait.ForAll(req.WaitingFor, d.healthWait(control, true))
 			}
 		}
 		if r.NeedsDockerSocket(req.Env) {
@@ -262,10 +273,11 @@ func Run(ctx context.Context, r Request, customizers ...testcontainers.Container
 		r.Env[d.NetworkEnv()] = network.Name
 	}
 
+	r.Control = NewControlPlane(d)
 	opts, env := r.Options(network, customizers)
 	ctr, err := testcontainers.Run(ctx, r.Image, opts...)
 	if ctr != nil {
-		c = &Container{Container: ctr, network: network, descriptor: d, resourceNamespace: (*env)[d.ResourceNamespaceEnv()]}
+		c = &Container{Container: ctr, network: network, descriptor: d, control: r.Control, tlsEnabled: d.TLSEnabled(*env), resourceNamespace: (*env)[d.ResourceNamespaceEnv()]}
 	} else if network != nil {
 		// No container owns the network yet, so nothing else would remove it.
 		_ = network.Remove(ctx)
@@ -287,6 +299,8 @@ type Container struct {
 	testcontainers.Container
 	network           *testcontainers.DockerNetwork
 	descriptor        Descriptor
+	control           *ControlPlane
+	tlsEnabled        bool
 	endpoint          string
 	resourceNamespace string
 }
@@ -314,24 +328,27 @@ func (c *Container) GetMappedPort(ctx context.Context, port int) (int, error) {
 	return strconv.Atoi(mapped.Port())
 }
 
-// Reset wipes all emulator state (buckets, queues, tables, ...) without restarting.
+// controlPlane is the container's control-plane state; a Container built by hand gets one.
+func (c *Container) controlPlane() *ControlPlane {
+	if c.control == nil {
+		c.control = NewControlPlane(c.descriptor)
+	}
+	return c.control
+}
+
+// Reset wipes all emulator state (buckets, queues, tables, ...) without restarting. Any 2xx
+// answer is success.
 func (c *Container) Reset(ctx context.Context) error {
-	if c.descriptor.ResetPath == "" {
-		return fmt.Errorf("the %s emulator has no state reset", c.descriptor.Name)
+	return c.controlPlane().reset(ctx, http.DefaultClient, c.endpoint)
+}
+
+// TLSCertificate returns the PEM certificate clients must trust to use the emulator's HTTPS
+// listener. It fails unless TLS is enabled, and on a pre-contract image that serves none.
+func (c *Container) TLSCertificate(ctx context.Context) (string, error) {
+	if c.descriptor.TLSCertNeedsTLS && !c.tlsEnabled {
+		return "", fmt.Errorf("TLS is not enabled: start the container with %s=true", c.descriptor.TLSEnabledEnv())
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint+c.descriptor.ResetPath, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("state reset: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("state reset failed with HTTP %d", resp.StatusCode)
-	}
-	return nil
+	return c.controlPlane().tlsCertificate(ctx, http.DefaultClient, c.endpoint)
 }
 
 // Terminate stops and removes the container, then cleans up after it (see Cleanup).

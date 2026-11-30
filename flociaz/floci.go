@@ -13,9 +13,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
-	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -28,7 +26,6 @@ import (
 const (
 	defaultImage = "floci/floci-az:latest"
 	flociPort    = 4577
-	tlsCertPath  = "/_floci/tls-cert"
 
 	// DefaultSubscriptionID is the subscription the emulator serves.
 	DefaultSubscriptionID = "00000000-0000-0000-0000-000000000001"
@@ -45,12 +42,16 @@ const (
 
 // azDescriptor is the Azure emulator (floci/floci-az) as data, for the shared core.
 var azDescriptor = core.Descriptor{
-	Name:           "az",
-	DefaultImage:   defaultImage,
-	Port:           flociPort,
-	EnvPrefix:      "FLOCI_AZ_",
-	HealthPath:     "/_floci/health",
-	ResetPath:      "/_admin/reset",
+	Name:         "az",
+	DefaultImage: defaultImage,
+	Port:         flociPort,
+	EnvPrefix:    "FLOCI_AZ_",
+	// Pre-contract images (before 0.18.0) reset on /_admin/reset (204) and have no init.
+	LegacyPaths: core.ControlPaths{
+		Health:  "/_floci/health",
+		Reset:   "/_admin/reset",
+		TLSCert: "/_floci/tls-cert",
+	},
 	LogLevelEnv:    "QUARKUS_LOG_CATEGORY__IO_FLOCI_AZ__LEVEL",
 	MockSetting:    "MOCKED",
 	StartupTimeout: 120 * time.Second,
@@ -241,23 +242,7 @@ func (s *Container) GetTLSCertificate(ctx context.Context) (string, error) {
 	if s.core == nil {
 		return "", errors.New("floci: GetTLSCertificate needs a container started by Run")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.GetEndpoint()+tlsCertPath, nil)
-	if err != nil {
-		return "", err
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("fetching the TLS certificate: %w", err)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", fmt.Errorf("reading the TLS certificate: %w", err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("TLS certificate not available (HTTP %d): %s", resp.StatusCode, body)
-	}
-	return string(body), nil
+	return s.core.TLSCertificate(ctx)
 }
 
 // GetDedicatedNetworkName returns the dedicated Docker network name, or "" if none.

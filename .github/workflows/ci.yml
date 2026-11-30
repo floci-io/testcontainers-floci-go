@@ -23,6 +23,9 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      - name: Unit tests (no Docker)
+        run: go test -short ./...
+
   test:
     name: Tests (Go ${{ matrix.go-version }} / tc ${{ matrix.tc-version }})
     runs-on: ubuntu-latest
@@ -45,6 +48,8 @@ jobs:
           go get github.com/testcontainers/testcontainers-go@${{ matrix.tc-version }}
           go mod tidy
 
+      # Both sets: the contract images the suite runs on and the pre-contract images the
+      # fallback tests (TestFallback_PreContractImage) run on.
       - name: Pull pinned images
         run: grep -v '^\s*\(#\|$\)' .github/docker-images.txt | xargs -n1 docker pull
 
@@ -52,4 +57,4 @@ jobs:
         run: docker pull floci/floci:latest
 
       - name: Run tests
-        run: go test -v -timeout 10m ./...
+        run: go test -v -timeout 15m ./...

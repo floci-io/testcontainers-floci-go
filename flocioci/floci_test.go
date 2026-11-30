@@ -88,6 +88,7 @@ func createBucket(t *testing.T, c *flocioci.Container, name string) {
 }
 
 func TestRun_DefaultConfig(t *testing.T) {
+	integration(t)
 	ctx := context.Background()
 	container := run(t)
 
@@ -117,7 +118,7 @@ func TestRun_DefaultConfig(t *testing.T) {
 	var health struct {
 		Version string `json:"version"`
 	}
-	call(t, http.MethodGet, endpoint+"/_floci-oci/health", nil, &health)
+	call(t, http.MethodGet, endpoint+"/_floci/health", nil, &health)
 	if _, tag, _ := strings.Cut(testImage, ":"); health.Version != tag {
 		t.Errorf("emulator version = %q, want the pinned %q", health.Version, tag)
 	}
@@ -132,6 +133,7 @@ func TestRun_DefaultConfig(t *testing.T) {
 
 // The identity helpers follow the identity the emulator was started with.
 func TestRun_Identity(t *testing.T) {
+	integration(t)
 	const tenancy = "ocid1.tenancy.oc1..mytenancy"
 	container := run(t, flocioci.WithRegion("eu-frankfurt-1"), flocioci.WithTenancyID(tenancy), flocioci.WithNamespace("my-namespace"))
 
@@ -151,13 +153,15 @@ func TestRun_Identity(t *testing.T) {
 }
 
 // With TLS on, the emulator answers plain HTTP a moment before its HTTPS listener is up. Run waits
-// for both, so the very first HTTPS request works: one attempt, no retry.
+// for both, so the very first HTTPS request works: one attempt, no retry. The module then hands
+// out the certificate to trust.
 func TestRun_TLSReadyOnStart(t *testing.T) {
+	integration(t)
 	container := run(t, testcontainers.WithEnv(map[string]string{"FLOCI_OCI_TLS_ENABLED": "true"}))
 
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
 	defer client.CloseIdleConnections()
-	resp, err := client.Get("https://" + strings.TrimPrefix(container.GetEndpoint(), "http://") + "/_floci-oci/health")
+	resp, err := client.Get("https://" + strings.TrimPrefix(container.GetEndpoint(), "http://") + "/_floci/health")
 	if err != nil {
 		t.Fatalf("first HTTPS request after Run: %v", err)
 	}
@@ -165,10 +169,15 @@ func TestRun_TLSReadyOnStart(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("health over HTTPS returned HTTP %d", resp.StatusCode)
 	}
+	cert, err := container.GetTLSCertificate(context.Background())
+	if err != nil || !strings.Contains(cert, "BEGIN CERTIFICATE") {
+		t.Fatalf("tls certificate = %q, %v", cert, err)
+	}
 }
 
 // Object Storage over plain, unsigned HTTP: the emulator does not ask for a signature by default.
 func TestRun_ObjectStorageRoundTrip(t *testing.T) {
+	integration(t)
 	container := run(t)
 
 	createBucket(t, container, "documents")
@@ -213,6 +222,7 @@ func sdkBuckets(t *testing.T, storage objectstorage.ObjectStorageClient, namespa
 // tenancy's resources apart by the tenancy in the signature, serves those requests from the
 // tenancy GetTenancyID names.
 func TestRun_SDKCredentials(t *testing.T) {
+	integration(t)
 	ctx := context.Background()
 	container := run(t)
 
@@ -312,6 +322,7 @@ func TestRun_SDKCredentials(t *testing.T) {
 
 // A key the caller supplies is the one handed back, and a named profile loads in the SDK.
 func TestRun_OwnKeyAndNamedProfile(t *testing.T) {
+	integration(t)
 	donor := run(t)
 	container := run(t, flocioci.WithPrivateKeyPEM(donor.GetPrivateKeyPEM()))
 	if container.GetPrivateKeyPEM() != donor.GetPrivateKeyPEM() {
@@ -341,6 +352,7 @@ func TestRun_OwnKeyAndNamedProfile(t *testing.T) {
 
 // Reset wipes the emulator's state without restarting it.
 func TestRun_Reset(t *testing.T) {
+	integration(t)
 	container := run(t)
 
 	createBucket(t, container, "to-be-wiped")
@@ -361,6 +373,7 @@ func TestRun_Reset(t *testing.T) {
 // Every start gets its own resource namespace, so parallel runs never share sibling containers,
 // and its own signing key.
 func TestRun_NamespaceAndKeyAreUniquePerStart(t *testing.T) {
+	integration(t)
 	first, second := run(t), run(t)
 	a, b := first.GetResourceNamespace(), second.GetResourceNamespace()
 	if !strings.HasPrefix(a, "tc-") || !strings.HasPrefix(b, "tc-") || a == b {
@@ -372,6 +385,7 @@ func TestRun_NamespaceAndKeyAreUniquePerStart(t *testing.T) {
 }
 
 func TestRun_DedicatedNetwork(t *testing.T) {
+	integration(t)
 	container := run(t, flocioci.WithDedicatedNetwork())
 	if container.GetDedicatedNetworkName() == "" {
 		t.Error("expected non-empty dedicated network name")
@@ -398,6 +412,7 @@ func siblings(t *testing.T, resourceNamespace string) int {
 // Terminate removes the sibling containers Floci spawned; an OKE cluster is one (a k3s
 // container), started when the cluster is created through the Container Engine API.
 func TestRun_TerminateRemovesSiblings(t *testing.T) {
+	integration(t)
 	ctx := context.Background()
 	container := run(t)
 	ns := container.GetResourceNamespace()

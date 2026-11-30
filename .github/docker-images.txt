@@ -1,8 +1,21 @@
-# Docker images the integration tests pin. The tests read each cloud's image from here (the
+# Docker images the integration tests pin. The tests read each cloud's images from here (the
 # images_test.go of flociaws, flociaz, flocigcp and flocioci) and CI pulls every line, so each
 # tag is declared once. One image:tag per line; '#' comments and blank lines are ignored. The
 # library defaults stay the floating latest tag of each image; the examples use it too, as
 # user-facing code.
+#
+# Two sets per emulator. A "# set: <name>" line starts a set.
+
+# set: contract
+# The full integration suite runs on these: the first releases serving the /_floci control plane.
+floci/floci:2.6.0
+floci/floci-az:0.18.0
+floci/floci-gcp:0.14.0
+floci/floci-oci:0.7.0
+
+# set: pre-contract
+# Older images without the /_floci contract. The focused fallback test of each cloud
+# (TestFallback_PreContractImage) runs on these, so the legacy paths stay covered.
 floci/floci:2.3.0
 floci/floci-az:0.15.0
 floci/floci-gcp:0.11.0

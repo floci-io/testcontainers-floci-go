@@ -22,6 +22,9 @@ import (
 )
 
 func TestLambdaExample(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs Docker")
+	}
 	ctx := context.Background()
 
 	fc, err := flociaws.Run(ctx, "floci/floci:latest", flociaws.WithDedicatedNetwork())

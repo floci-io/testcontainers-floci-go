@@ -38,12 +38,17 @@ const (
 
 // gcpDescriptor is the GCP emulator (floci/floci-gcp) as data, for the shared core.
 var gcpDescriptor = core.Descriptor{
-	Name:           "gcp",
-	DefaultImage:   defaultImage,
-	Port:           flociPort,
-	EnvPrefix:      "FLOCI_GCP_",
-	HealthPath:     "/_floci-gcp/health",
-	ResetPath:      "/_floci-gcp/state/reset",
+	Name:         "gcp",
+	DefaultImage: defaultImage,
+	Port:         flociPort,
+	EnvPrefix:    "FLOCI_GCP_",
+	// Pre-contract images (before 0.14.0) serve the control plane under /_floci-gcp.
+	LegacyPaths: core.ControlPaths{
+		Health:  "/_floci-gcp/health",
+		Init:    "/_floci-gcp/init",
+		Reset:   "/_floci-gcp/state/reset",
+		TLSCert: "/_floci-gcp/tls-cert",
+	},
 	LogLevelEnv:    "QUARKUS_LOG_CATEGORY__IO_FLOCI_GCP__LEVEL",
 	StartupTimeout: 120 * time.Second,
 	// Services that spawn sibling containers, from the emulator's source: the ones with a mock
@@ -237,6 +242,15 @@ func (s *Container) Reset(ctx context.Context) error {
 		return errors.New("floci: Reset needs a container started by Run")
 	}
 	return s.core.Reset(ctx)
+}
+
+// GetTLSCertificate returns the PEM certificate clients must trust to reach the emulator over
+// HTTPS (on the same port as plain HTTP once FLOCI_GCP_TLS_ENABLED=true). It fails unless TLS is enabled.
+func (s *Container) GetTLSCertificate(ctx context.Context) (string, error) {
+	if s.core == nil {
+		return "", errors.New("floci: GetTLSCertificate needs a container started by Run")
+	}
+	return s.core.TLSCertificate(ctx)
 }
 
 // Terminate stops and removes the container through the embedded Container (so a wrapper

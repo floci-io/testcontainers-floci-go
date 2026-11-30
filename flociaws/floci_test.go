@@ -14,6 +14,7 @@ import (
 )
 
 func TestRun_DefaultConfig(t *testing.T) {
+	integration(t)
 	ctx := context.Background()
 
 	container, err := floci.Run(ctx, testImage)
@@ -41,6 +42,7 @@ func TestRun_DefaultConfig(t *testing.T) {
 }
 
 func TestRun_CustomRegion(t *testing.T) {
+	integration(t)
 	ctx := context.Background()
 
 	container, err := floci.Run(ctx, testImage, floci.WithRegion("eu-west-1"))
@@ -55,6 +57,7 @@ func TestRun_CustomRegion(t *testing.T) {
 }
 
 func TestRun_DedicatedNetwork(t *testing.T) {
+	integration(t)
 	ctx := context.Background()
 
 	container, err := floci.Run(ctx, testImage, floci.WithDedicatedNetwork())
@@ -70,6 +73,7 @@ func TestRun_DedicatedNetwork(t *testing.T) {
 }
 
 func TestRun_ServiceConfigs(t *testing.T) {
+	integration(t)
 	ctx := context.Background()
 
 	container, err := floci.Run(ctx, testImage,
@@ -95,6 +99,7 @@ func TestRun_ServiceConfigs(t *testing.T) {
 // Generic testcontainers options compose with Floci options, and the returned
 // Container exposes the embedded testcontainers.Container API.
 func TestRun_GenericCustomizer(t *testing.T) {
+	integration(t)
 	ctx := context.Background()
 
 	container, err := floci.Run(ctx, testImage,
@@ -138,6 +143,7 @@ func TestRun_GenericCustomizer(t *testing.T) {
 
 // The deprecated builder API keeps working on top of Run.
 func TestDeprecatedBuilder_StillStarts(t *testing.T) {
+	integration(t)
 	ctx := context.Background()
 
 	//nolint:staticcheck // exercising the deprecated API on purpose
@@ -154,6 +160,7 @@ func TestDeprecatedBuilder_StillStarts(t *testing.T) {
 // Reset wipes emulator state through the core's reset endpoint; the container keeps running
 // and serves new requests.
 func TestRun_Reset(t *testing.T) {
+	integration(t)
 	ctx := context.Background()
 
 	container, err := floci.Run(ctx, testImage)
@@ -204,6 +211,7 @@ func (w *terminateRecorder) Terminate(ctx context.Context, opts ...testcontainer
 // A wrapper assigned to the embedded Container after Run is the one Terminate goes through, so
 // its own cleanup runs.
 func TestRun_TerminateGoesThroughAssignedWrapper(t *testing.T) {
+	integration(t)
 	ctx := context.Background()
 
 	container, err := floci.Run(ctx, testImage)

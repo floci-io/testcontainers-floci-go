@@ -81,6 +81,7 @@ func createBucket(t *testing.T, storage, project, name string) {
 }
 
 func TestRun_DefaultConfig(t *testing.T) {
+	integration(t)
 	ctx := context.Background()
 	container := run(t)
 
@@ -113,7 +114,7 @@ func TestRun_DefaultConfig(t *testing.T) {
 	var health struct {
 		Version string `json:"version"`
 	}
-	call(t, http.MethodGet, endpoint+"/_floci-gcp/health", "", nil, &health)
+	call(t, http.MethodGet, endpoint+"/_floci/health", "", nil, &health)
 	if _, tag, _ := strings.Cut(testImage, ":"); health.Version != tag {
 		t.Errorf("emulator version = %q, want the pinned %q", health.Version, tag)
 	}
@@ -121,7 +122,7 @@ func TestRun_DefaultConfig(t *testing.T) {
 	var info struct {
 		DefaultProject string `json:"defaultProject"`
 	}
-	call(t, http.MethodGet, endpoint+"/_floci-gcp/info", "", nil, &info)
+	call(t, http.MethodGet, endpoint+"/_floci/info", "", nil, &info)
 	if info.DefaultProject != container.GetProjectID() {
 		t.Errorf("the emulator's default project = %q, GetProjectID = %q", info.DefaultProject, container.GetProjectID())
 	}
@@ -129,6 +130,7 @@ func TestRun_DefaultConfig(t *testing.T) {
 
 // GetProjectID follows the project the emulator was started with.
 func TestRun_ProjectID(t *testing.T) {
+	integration(t)
 	container := run(t, flocigcp.WithProjectID("my-project"))
 
 	if container.GetProjectID() != "my-project" || container.GetEmulatorEnv()["GOOGLE_CLOUD_PROJECT"] != "my-project" {
@@ -137,20 +139,22 @@ func TestRun_ProjectID(t *testing.T) {
 	var info struct {
 		DefaultProject string `json:"defaultProject"`
 	}
-	call(t, http.MethodGet, container.GetEndpoint()+"/_floci-gcp/info", "", nil, &info)
+	call(t, http.MethodGet, container.GetEndpoint()+"/_floci/info", "", nil, &info)
 	if info.DefaultProject != "my-project" {
 		t.Errorf("the emulator's default project = %q", info.DefaultProject)
 	}
 }
 
 // With TLS on, the emulator answers plain HTTP a moment before its HTTPS listener is up. Run waits
-// for both, so the very first HTTPS request works: one attempt, no retry.
+// for both, so the very first HTTPS request works: one attempt, no retry. The module then hands
+// out the certificate to trust.
 func TestRun_TLSReadyOnStart(t *testing.T) {
+	integration(t)
 	container := run(t, testcontainers.WithEnv(map[string]string{"FLOCI_GCP_TLS_ENABLED": "true"}))
 
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
 	defer client.CloseIdleConnections()
-	resp, err := client.Get("https://" + strings.TrimPrefix(container.GetEndpoint(), "http://") + "/_floci-gcp/health")
+	resp, err := client.Get("https://" + strings.TrimPrefix(container.GetEndpoint(), "http://") + "/_floci/health")
 	if err != nil {
 		t.Fatalf("first HTTPS request after Run: %v", err)
 	}
@@ -158,10 +162,15 @@ func TestRun_TLSReadyOnStart(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("health over HTTPS returned HTTP %d", resp.StatusCode)
 	}
+	cert, err := container.GetTLSCertificate(context.Background())
+	if err != nil || !strings.Contains(cert, "BEGIN CERTIFICATE") {
+		t.Fatalf("tls certificate = %q, %v", cert, err)
+	}
 }
 
 // Cloud Storage over its JSON API, at the address STORAGE_EMULATOR_HOST gives the client libraries.
 func TestRun_StorageRoundTrip(t *testing.T) {
+	integration(t)
 	container := run(t)
 	storage := container.GetEmulatorEnv()["STORAGE_EMULATOR_HOST"]
 	project := container.GetProjectID()
@@ -179,6 +188,7 @@ func TestRun_StorageRoundTrip(t *testing.T) {
 
 // Pub/Sub over its REST API, at the host:port PUBSUB_EMULATOR_HOST gives the client libraries.
 func TestRun_PubSubRoundTrip(t *testing.T) {
+	integration(t)
 	container := run(t)
 	base := "http://" + container.GetEmulatorEnv()["PUBSUB_EMULATOR_HOST"] + "/v1/projects/" + container.GetProjectID()
 
@@ -215,6 +225,7 @@ func TestRun_PubSubRoundTrip(t *testing.T) {
 
 // Reset wipes the emulator's state without restarting it.
 func TestRun_Reset(t *testing.T) {
+	integration(t)
 	container := run(t)
 	storage, project := container.GetEndpoint(), container.GetProjectID()
 
@@ -235,6 +246,7 @@ func TestRun_Reset(t *testing.T) {
 
 // Every start gets its own resource namespace, so parallel runs never share sibling containers.
 func TestRun_NamespaceIsUniquePerStart(t *testing.T) {
+	integration(t)
 	first, second := run(t), run(t)
 	a, b := first.GetResourceNamespace(), second.GetResourceNamespace()
 	if !strings.HasPrefix(a, "tc-") || !strings.HasPrefix(b, "tc-") || a == b {
@@ -243,6 +255,7 @@ func TestRun_NamespaceIsUniquePerStart(t *testing.T) {
 }
 
 func TestRun_DedicatedNetwork(t *testing.T) {
+	integration(t)
 	container := run(t, flocigcp.WithDedicatedNetwork())
 	if container.GetDedicatedNetworkName() == "" {
 		t.Error("expected non-empty dedicated network name")
@@ -269,6 +282,7 @@ func siblings(t *testing.T, resourceNamespace string) int {
 // Terminate removes the sibling containers Floci spawned; a Cloud SQL instance is one (a
 // PostgreSQL container), started when the instance is created through the Cloud SQL Admin API.
 func TestRun_TerminateRemovesSiblings(t *testing.T) {
+	integration(t)
 	ctx := context.Background()
 	container := run(t)
 	ns := container.GetResourceNamespace()

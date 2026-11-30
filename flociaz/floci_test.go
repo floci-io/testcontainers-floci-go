@@ -45,6 +45,7 @@ func blobContainers(t *testing.T, c *azblob.Client) []string {
 }
 
 func TestRun_DefaultConfig(t *testing.T) {
+	integration(t)
 	ctx := context.Background()
 	container := run(t)
 
@@ -84,6 +85,7 @@ func TestRun_DefaultConfig(t *testing.T) {
 
 // With TLS enabled the emulator serves its certificate, on the same port as plain HTTP.
 func TestRun_TLSCertificate(t *testing.T) {
+	integration(t)
 	container := run(t, testcontainers.WithEnv(map[string]string{"FLOCI_AZ_TLS_ENABLED": "true"}))
 
 	pem, err := container.GetTLSCertificate(context.Background())
@@ -98,6 +100,7 @@ func TestRun_TLSCertificate(t *testing.T) {
 // With TLS on, the emulator answers plain HTTP a moment before its HTTPS listener is up. Run waits
 // for both, so the very first HTTPS request works: one attempt, no retry.
 func TestRun_TLSReadyOnStart(t *testing.T) {
+	integration(t)
 	container := run(t, testcontainers.WithEnv(map[string]string{"FLOCI_AZ_TLS_ENABLED": "true"}))
 
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
@@ -113,6 +116,7 @@ func TestRun_TLSReadyOnStart(t *testing.T) {
 }
 
 func TestRun_BlobRoundTrip(t *testing.T) {
+	integration(t)
 	ctx := context.Background()
 	container := run(t)
 
@@ -144,6 +148,7 @@ func TestRun_BlobRoundTrip(t *testing.T) {
 }
 
 func TestRun_QueueRoundTrip(t *testing.T) {
+	integration(t)
 	ctx := context.Background()
 	container := run(t)
 
@@ -169,6 +174,7 @@ func TestRun_QueueRoundTrip(t *testing.T) {
 
 // Reset wipes the emulator's state without restarting it.
 func TestRun_Reset(t *testing.T) {
+	integration(t)
 	ctx := context.Background()
 	container := run(t)
 
@@ -197,6 +203,7 @@ func TestRun_Reset(t *testing.T) {
 
 // Every start gets its own resource namespace, so parallel runs never share sibling containers.
 func TestRun_NamespaceIsUniquePerStart(t *testing.T) {
+	integration(t)
 	first, second := run(t), run(t)
 	a, b := first.GetResourceNamespace(), second.GetResourceNamespace()
 	if !strings.HasPrefix(a, "tc-") || !strings.HasPrefix(b, "tc-") || a == b {
@@ -205,6 +212,7 @@ func TestRun_NamespaceIsUniquePerStart(t *testing.T) {
 }
 
 func TestRun_DedicatedNetwork(t *testing.T) {
+	integration(t)
 	container := run(t, flociaz.WithDedicatedNetwork())
 	if container.GetDedicatedNetworkName() == "" {
 		t.Error("expected non-empty dedicated network name")
@@ -231,6 +239,7 @@ func siblings(t *testing.T, resourceNamespace string) int {
 // Terminate removes the sibling containers Floci spawned; a Redis cache is one (a Valkey
 // container), started when the cache is created through the Resource Manager API.
 func TestRun_TerminateRemovesSiblings(t *testing.T) {
+	integration(t)
 	ctx := context.Background()
 	container := run(t)
 	ns := container.GetResourceNamespace()

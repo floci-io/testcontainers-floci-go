@@ -13,13 +13,13 @@ var testDescriptor = Descriptor{
 	DefaultImage:   "floci/floci-test:latest",
 	Port:           4500,
 	EnvPrefix:      "FLOCI_TEST_",
-	HealthPath:     "/_floci-test/health",
+	LegacyPaths:    ControlPaths{Health: "/_floci-test/health"},
 	StartupTimeout: time.Minute,
 }
 
-// healthWaits applies the request's options to an empty container request, as Run does, and
-// returns the health probes it ends up waiting for, flattened in order.
-func healthWaits(t *testing.T, env map[string]string, customizers ...testcontainers.ContainerCustomizer) []*wait.HTTPStrategy {
+// waits applies the request's options to an empty container request, as Run does, and returns
+// the wait strategies it ends up with, flattened in order.
+func waits(t *testing.T, env map[string]string, customizers ...testcontainers.ContainerCustomizer) []wait.Strategy {
 	t.Helper()
 	off := false
 	opts, _ := Request{Descriptor: testDescriptor, Env: env, Ports: []int{4500}, DockerSocket: &off}.Options(nil, customizers)
@@ -29,13 +29,11 @@ func healthWaits(t *testing.T, env map[string]string, customizers ...testcontain
 			t.Fatalf("customize: %v", err)
 		}
 	}
-	var flatten func(s wait.Strategy) []*wait.HTTPStrategy
-	flatten = func(s wait.Strategy) []*wait.HTTPStrategy {
+	var flatten func(s wait.Strategy) []wait.Strategy
+	flatten = func(s wait.Strategy) []wait.Strategy {
 		switch s := s.(type) {
-		case *wait.HTTPStrategy:
-			return []*wait.HTTPStrategy{s}
 		case *wait.MultiStrategy:
-			var out []*wait.HTTPStrategy
+			var out []wait.Strategy
 			for _, inner := range s.Strategies {
 				out = append(out, flatten(inner)...)
 			}
@@ -43,11 +41,24 @@ func healthWaits(t *testing.T, env map[string]string, customizers ...testcontain
 		case nil:
 			return nil
 		default:
-			t.Fatalf("unexpected wait strategy %T", s)
-			return nil
+			return []wait.Strategy{s}
 		}
 	}
 	return flatten(req.WaitingFor)
+}
+
+// healthWaits is waits, requiring every strategy to be the module's health wait.
+func healthWaits(t *testing.T, env map[string]string, customizers ...testcontainers.ContainerCustomizer) []*HealthStrategy {
+	t.Helper()
+	var out []*HealthStrategy
+	for _, s := range waits(t, env, customizers...) {
+		h, ok := s.(*HealthStrategy)
+		if !ok {
+			t.Fatalf("unexpected wait strategy %T", s)
+		}
+		out = append(out, h)
+	}
+	return out
 }
 
 func TestDescriptor_TLSEnabled(t *testing.T) {
@@ -93,17 +104,14 @@ func TestOptions_WaitSelection(t *testing.T) {
 				t.Fatalf("%d health probes, want %d", len(probes), len(tt.wantTLS))
 			}
 			for i, probe := range probes {
-				if probe.UseTLS != tt.wantTLS[i] {
-					t.Errorf("probe %d: UseTLS = %v, want %v", i, probe.UseTLS, tt.wantTLS[i])
+				if probe.UseTLS() != tt.wantTLS[i] {
+					t.Errorf("probe %d: UseTLS = %v, want %v", i, probe.UseTLS(), tt.wantTLS[i])
 				}
-				if probe.Path != "/_floci-test/health" || probe.Port.Port() != "4500" {
-					t.Errorf("probe %d: path %q port %q", i, probe.Path, probe.Port.Port())
+				if probe.Port() != "4500/tcp" || *probe.Timeout() != time.Minute {
+					t.Errorf("probe %d: port %q timeout %v", i, probe.Port(), *probe.Timeout())
 				}
-				if probe.UseTLS && (probe.TLSConfig == nil || !probe.TLSConfig.InsecureSkipVerify || !probe.AllowInsecure) {
-					t.Errorf("probe %d: the HTTPS probe must not validate the certificate", i)
-				}
-				if !probe.StatusCodeMatcher(200) || probe.StatusCodeMatcher(503) {
-					t.Errorf("probe %d: only HTTP 200 is ready", i)
+				if probe.control != probes[0].control || probe.control == nil {
+					t.Errorf("probe %d: every wait of one container shares its control plane", i)
 				}
 			}
 		})
@@ -113,8 +121,11 @@ func TestOptions_WaitSelection(t *testing.T) {
 // A wait strategy the caller sets replaces the module's; the HTTPS probe is still added after it.
 func TestOptions_HTTPSWaitFollowsACallersStrategy(t *testing.T) {
 	custom := wait.ForHTTP("/custom").WithPort("4500/tcp")
-	probes := healthWaits(t, map[string]string{"FLOCI_TEST_TLS_ENABLED": "true"}, testcontainers.WithWaitStrategy(custom))
-	if len(probes) != 2 || probes[0].Path != "/custom" || probes[0].UseTLS || !probes[1].UseTLS || probes[1].Path != "/_floci-test/health" {
-		t.Fatalf("probes = %+v", probes)
+	got := waits(t, map[string]string{"FLOCI_TEST_TLS_ENABLED": "true"}, testcontainers.WithWaitStrategy(custom))
+	if len(got) != 2 || got[0] != custom {
+		t.Fatalf("waits = %+v", got)
+	}
+	if h, ok := got[1].(*HealthStrategy); !ok || !h.UseTLS() {
+		t.Fatalf("second wait = %+v, want the HTTPS health wait", got[1])
 	}
 }

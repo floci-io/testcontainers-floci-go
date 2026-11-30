@@ -272,3 +272,20 @@ func TestRdsConfig_LatestEndpointHostWins(t *testing.T) {
 		t.Fatalf("%s still set to %q", key, got)
 	}
 }
+
+// Pre-contract images (before floci/floci:2.6.0) serve every contract path but the TLS
+// certificate, which they serve as ca.pem.
+func TestDescriptor_LegacyPaths(t *testing.T) {
+	want := core.ControlPaths{
+		Health:  "/_floci/health",
+		Init:    "/_floci/init",
+		Reset:   "/_floci/state/reset",
+		TLSCert: "/_floci/ca.pem",
+	}
+	if awsDescriptor.LegacyPaths != want {
+		t.Fatalf("legacy paths = %+v, want %+v", awsDescriptor.LegacyPaths, want)
+	}
+	if !awsDescriptor.TLSCertNeedsTLS {
+		t.Fatal("the TLS certificate must need TLS on, so a 404 on /_floci/tls-cert means a pre-contract image")
+	}
+}
