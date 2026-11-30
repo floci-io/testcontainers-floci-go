@@ -618,8 +618,9 @@ Images older than the first releases serving this contract (floci 2.6.0, floci-a
 floci-oci 0.7.0) still work. When `/_floci/health` answers 404, the container
 switches to its cloud's older paths for the rest of its life: `/_floci-gcp/*` on GCP, `/_floci-oci/*` on OCI. Azure
 and AWS images serve the same health path either way, so there a 404 on the contract path falls back per call:
-Azure resets on `POST /_admin/reset`, and AWS (with `FLOCI_TLS_ENABLED=true`; without it `GetTLSCertificate` fails
-at once with "TLS is not enabled") reads the certificate from `/_floci/ca.pem`. On GCP and OCI, a 503 on
+Azure resets on `POST /_admin/reset`, and AWS reads the certificate from `/_floci/ca.pem`. The AWS fallback applies
+only when the container's final environment has `FLOCI_TLS_ENABLED=true`, however it was set; otherwise
+a 404 on `/_floci/tls-cert` is reported as "TLS is not enabled". On GCP and OCI, a 503 on
 `/_floci/health` that is not a Floci `UP`/`DOWN` answer also sends the container to the legacy paths when the legacy
 health path answers. Older OCI images serve
 no certificate, so `GetTLSCertificate` reports it as not available.

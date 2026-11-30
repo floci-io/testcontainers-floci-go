@@ -60,9 +60,10 @@ type Descriptor struct {
 	// the /_floci contract (ContractPaths), used only after the contract health path answered
 	// 404 (see ControlPlane). Empty means a pre-contract image does not serve that path.
 	LegacyPaths ControlPaths
-	// TLSCertNeedsTLS makes TLSCertificate fail without asking the emulator when the container
-	// was not started with TLS on (TLSEnabledEnv). On aws a 404 on the contract certificate path
-	// then reliably means a pre-contract image, which serves the certificate as ca.pem.
+	// TLSCertNeedsTLS limits the legacy certificate fallback to containers started with TLS on
+	// (TLSEnabledEnv in their final environment). The contract certificate path is always asked;
+	// on aws its 404 means a pre-contract image (which serves the certificate as ca.pem) only when
+	// TLS is on, and otherwise that TLS is off.
 	TLSCertNeedsTLS bool
 	LogLevelEnv     string // env var that sets the emulator's log level
 	MockSetting     string // a service's mock switch; "MOCK" when empty
@@ -343,12 +344,15 @@ func (c *Container) Reset(ctx context.Context) error {
 }
 
 // TLSCertificate returns the PEM certificate clients must trust to use the emulator's HTTPS
-// listener. It fails unless TLS is enabled, and on a pre-contract image that serves none.
+// listener. It fails when the emulator serves none: TLS is off, or a pre-contract image serves
+// no certificate.
 func (c *Container) TLSCertificate(ctx context.Context) (string, error) {
-	if c.descriptor.TLSCertNeedsTLS && !c.tlsEnabled {
-		return "", fmt.Errorf("TLS is not enabled: start the container with %s=true", c.descriptor.TLSEnabledEnv())
+	needsTLS := c.descriptor.TLSCertNeedsTLS && !c.tlsEnabled
+	pem, err := c.controlPlane().tlsCertificate(ctx, http.DefaultClient, c.endpoint, !needsTLS)
+	if err != nil && needsTLS {
+		return "", fmt.Errorf("%w; TLS is not enabled: start the container with %s=true", err, c.descriptor.TLSEnabledEnv())
 	}
-	return c.controlPlane().tlsCertificate(ctx, http.DefaultClient, c.endpoint)
+	return pem, err
 }
 
 // Terminate stops and removes the container, then cleans up after it (see Cleanup).

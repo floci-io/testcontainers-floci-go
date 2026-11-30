@@ -20,7 +20,7 @@ import (
 // emulator does not serve it.
 type ControlPaths struct {
 	Health  string // GET; 200 once the emulator is ready, 503 with status DOWN while it is not
-	Init    string // GET; startup hooks, completed.ready (hook-aware readiness)
+	Init    string // GET; startup hooks, completed.ready. Part of the contract, but no Go module waits on it yet
 	Reset   string // POST; wipes all state, answers any 2xx
 	TLSCert string // GET; the PEM trust anchor of the emulator's HTTPS listener
 }
@@ -58,6 +58,10 @@ type ControlPlane struct {
 	mu    sync.Mutex
 	mode  mode
 	paths map[string]mode // per-path decisions, keyed by the contract path (aws, az only)
+	// cloudChecked is set once a health answer was checked against the expected cloud;
+	// cloudErr keeps a mismatch, so every later call rejects the wrong emulator too.
+	cloudChecked bool
+	cloudErr     error
 }
 
 // NewControlPlane returns an undecided control plane for one container of the given emulator.
@@ -133,7 +137,10 @@ func getHealth(ctx context.Context, client *http.Client, baseURL, path string) (
 		return 0, nil, err
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if err != nil {
+		return 0, nil, fmt.Errorf("reading %s: %w", path, err)
+	}
 	return resp.StatusCode, body, nil
 }
 
@@ -172,10 +179,13 @@ func (cp *ControlPlane) pathMode(contractPath string) mode {
 	return cp.paths[contractPath]
 }
 
-func (cp *ControlPlane) setPathMode(contractPath string, m mode) {
+// decidePath keeps the first decision for a contract path; concurrent calls agree on it.
+func (cp *ControlPlane) decidePath(contractPath string, m mode) {
 	cp.mu.Lock()
 	defer cp.mu.Unlock()
-	cp.paths[contractPath] = m
+	if cp.paths[contractPath] == undecided {
+		cp.paths[contractPath] = m
+	}
 }
 
 // healthAnswer is the part of a health body the client reads.
@@ -192,14 +202,30 @@ func productName(cloud string) string {
 	return "floci-" + cloud
 }
 
-// checkCloud fails when a health body names another cloud than the expected one.
+// checkCloud fails when a health body names another cloud than the expected one, and records
+// the check: a mismatch is kept and returned by every later check.
 func (cp *ControlPlane) checkCloud(body []byte) error {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	if cp.cloudErr != nil {
+		return cp.cloudErr
+	}
+	cp.cloudChecked = true
 	var answer healthAnswer
 	if json.Unmarshal(body, &answer) != nil || answer.Cloud == "" || answer.Cloud == cp.descriptor.Name {
 		return nil
 	}
 	d := cp.descriptor
-	return fmt.Errorf("port %d answered as %s, expected %s (%s)", d.Port, productName(answer.Cloud), productName(d.Name), d.Name)
+	cp.cloudErr = fmt.Errorf("port %d answered as %s, expected %s (%s)", d.Port, productName(answer.Cloud), productName(d.Name), d.Name)
+	return cp.cloudErr
+}
+
+// cloudState reports whether a health answer was checked against the expected cloud, and the
+// mismatch it found, if any.
+func (cp *ControlPlane) cloudState() (bool, error) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	return cp.cloudChecked, cp.cloudErr
 }
 
 // probeTimeout bounds one control-plane request while waiting.
@@ -262,20 +288,19 @@ func (cp *ControlPlane) waitHealthy(ctx context.Context, client *http.Client, ba
 	}
 }
 
-// resolve decides the mode with one health request when no wait did it, for a container whose
-// caller replaced the module's wait strategy.
+// resolve makes one health request when no wait checked the emulator, for a container whose
+// caller replaced the module's wait strategy: it decides the mode and checks the cloud. A known
+// cloud mismatch is returned on every call.
 func (cp *ControlPlane) resolve(ctx context.Context, client *http.Client, baseURL string) error {
-	cp.mu.Lock()
-	decided := cp.mode != undecided
-	cp.mu.Unlock()
-	if decided || !cp.healthDetects() {
-		return nil
+	if checked, err := cp.cloudState(); checked || err != nil {
+		return err
 	}
 	_, status, body, err := cp.health(ctx, client, baseURL)
 	if err != nil {
 		return fmt.Errorf("reading floci %s health: %w", cp.descriptor.Name, err)
 	}
 	if status == http.StatusNotFound {
+		// A pre-contract image's legacy health path: its body is never parsed, nothing to check.
 		return nil
 	}
 	return cp.checkCloud(body)
@@ -283,7 +308,9 @@ func (cp *ControlPlane) resolve(ctx context.Context, client *http.Client, baseUR
 
 // call sends one control request, choosing the contract or the legacy path (see ControlPlane).
 // pick selects the path from a path set; an empty legacy path is reported as unavailable.
-func (cp *ControlPlane) call(ctx context.Context, client *http.Client, baseURL, method, what string, pick func(ControlPaths) string) (*http.Response, []byte, error) {
+// fallback allows a 404 on a contract path of a cloud whose health cannot detect the image to
+// try the path's legacy entry.
+func (cp *ControlPlane) call(ctx context.Context, client *http.Client, baseURL, method, what string, pick func(ControlPaths) string, fallback bool) (*http.Response, []byte, error) {
 	if err := cp.resolve(ctx, client, baseURL); err != nil {
 		return nil, nil, err
 	}
@@ -301,23 +328,27 @@ func (cp *ControlPlane) call(ctx context.Context, client *http.Client, baseURL, 
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s: %w", what, err)
 	}
-	if !perPath || path != contractPath || cp.pathMode(contractPath) != undecided {
+	if !perPath || path != contractPath {
 		return resp, body, nil
 	}
 	if resp.StatusCode != http.StatusNotFound {
-		cp.setPathMode(contractPath, contract)
+		cp.decidePath(contractPath, contract)
 		return resp, body, nil
 	}
 	// A 404 on a contract path whose health cannot detect the image: try the legacy path, and
-	// keep it only if it answers.
-	if legacyPath == "" {
+	// keep it only if it answers. The choice rests on this request's own 404, so a concurrent
+	// call that already switched the path does not turn it into a false 404.
+	if legacyPath == "" || !fallback || cp.pathMode(contractPath) == contract {
 		return resp, body, nil
 	}
 	legacyResp, legacyBody, err := send(ctx, client, method, baseURL+legacyPath)
-	if err != nil || legacyResp.StatusCode == http.StatusNotFound {
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %s answered HTTP 404, then %s failed: %w", what, contractPath, legacyPath, err)
+	}
+	if legacyResp.StatusCode == http.StatusNotFound {
 		return resp, body, nil
 	}
-	cp.setPathMode(contractPath, legacy)
+	cp.decidePath(contractPath, legacy)
 	return legacyResp, legacyBody, nil
 }
 
@@ -341,7 +372,7 @@ func send(ctx context.Context, client *http.Client, method, url string) (*http.R
 
 // reset wipes all state; any 2xx is success (the contract answers 200, az's legacy path 204).
 func (cp *ControlPlane) reset(ctx context.Context, client *http.Client, baseURL string) error {
-	resp, _, err := cp.call(ctx, client, baseURL, http.MethodPost, "state reset", func(p ControlPaths) string { return p.Reset })
+	resp, _, err := cp.call(ctx, client, baseURL, http.MethodPost, "state reset", func(p ControlPaths) string { return p.Reset }, true)
 	if err != nil {
 		return err
 	}
@@ -351,9 +382,9 @@ func (cp *ControlPlane) reset(ctx context.Context, client *http.Client, baseURL 
 	return nil
 }
 
-// tlsCertificate returns the emulator's PEM trust anchor.
-func (cp *ControlPlane) tlsCertificate(ctx context.Context, client *http.Client, baseURL string) (string, error) {
-	resp, body, err := cp.call(ctx, client, baseURL, http.MethodGet, "TLS certificate", func(p ControlPaths) string { return p.TLSCert })
+// tlsCertificate returns the emulator's PEM trust anchor. fallback is as in call.
+func (cp *ControlPlane) tlsCertificate(ctx context.Context, client *http.Client, baseURL string, fallback bool) (string, error) {
+	resp, body, err := cp.call(ctx, client, baseURL, http.MethodGet, "TLS certificate", func(p ControlPaths) string { return p.TLSCert }, fallback)
 	if err != nil {
 		return "", err
 	}

@@ -286,6 +286,6 @@ func TestDescriptor_LegacyPaths(t *testing.T) {
 		t.Fatalf("legacy paths = %+v, want %+v", awsDescriptor.LegacyPaths, want)
 	}
 	if !awsDescriptor.TLSCertNeedsTLS {
-		t.Fatal("the TLS certificate must need TLS on, so a 404 on /_floci/tls-cert means a pre-contract image")
+		t.Fatal("the ca.pem fallback must need TLS on, so a 404 on /_floci/tls-cert means a pre-contract image")
 	}
 }

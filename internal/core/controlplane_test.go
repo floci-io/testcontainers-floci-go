@@ -372,19 +372,109 @@ func TestControlPlane_ResetStatus(t *testing.T) {
 	}
 }
 
-// On aws with TLS off, the certificate getter fails at once and asks the emulator nothing.
-func TestControlPlane_AwsCertificateNeedsTLS(t *testing.T) {
+// On aws, TLS on or off is read from the container's final environment. With it off, the contract
+// certificate path is still asked (TLS may be on through another setting), but its 404 does not
+// fall back to ca.pem: the error says TLS is not enabled.
+func TestControlPlane_AwsCertificateWithoutTLS(t *testing.T) {
 	s := newStub(t, map[string]http.HandlerFunc{
+		"GET /_floci/health":   answer(200, `{"status":"UP","cloud":"aws"}`),
 		"GET /_floci/tls-cert": answer(200, pem),
-		"GET /_floci/ca.pem":   answer(200, pem),
 	})
 	c := container(awsLike, NewControlPlane(awsLike), s.URL)
+	c.tlsEnabled = false
+	if got, err := c.TLSCertificate(context.Background()); err != nil || got != pem {
+		t.Fatalf("TLS certificate = %q, %v", got, err)
+	}
+
+	s = newStub(t, map[string]http.HandlerFunc{
+		"GET /_floci/health": answer(200, `{"status":"UP"}`),
+		"GET /_floci/ca.pem": answer(200, pem),
+	})
+	c = container(awsLike, NewControlPlane(awsLike), s.URL)
 	c.tlsEnabled = false
 	if got, err := c.TLSCertificate(context.Background()); err == nil || !strings.Contains(err.Error(), "TLS is not enabled") {
 		t.Fatalf("TLS certificate = %q, %v; want TLS is not enabled", got, err)
 	}
-	if got := s.all(); len(got) != 0 {
-		t.Fatalf("requests = %v, want none", got)
+	if s.count("GET /_floci/ca.pem") != 0 {
+		t.Fatalf("requests = %v, want no ca.pem request", s.all())
+	}
+}
+
+// A cloud mismatch found by the first control call is kept: a retry rejects it again, on clouds
+// whose health detects the image and on those whose health cannot.
+func TestControlPlane_MismatchIsKept(t *testing.T) {
+	for _, d := range []Descriptor{gcpLike, awsLike} {
+		s := newStub(t, map[string]http.HandlerFunc{
+			"GET /_floci/health":       answer(200, `{"status":"UP","cloud":"oci"}`),
+			"POST /_floci/state/reset": answer(200, `{"status":"OK"}`),
+		})
+		c := container(d, NewControlPlane(d), s.URL)
+		for i := range 2 {
+			if err := c.Reset(context.Background()); err == nil || !strings.Contains(err.Error(), "answered as floci-oci") {
+				t.Fatalf("%s call %d: err = %v", d.Name, i, err)
+			}
+		}
+		if s.count("POST /_floci/state/reset") != 0 {
+			t.Fatalf("%s: the wrong emulator was reset: %v", d.Name, s.all())
+		}
+	}
+}
+
+// Concurrent first calls on an old az image all reach the legacy reset, whichever saves it first.
+func TestControlPlane_ConcurrentFallback(t *testing.T) {
+	for range 20 {
+		s := newStub(t, map[string]http.HandlerFunc{
+			"GET /_floci/health": answer(200, `{"status":"UP"}`),
+			"POST /_admin/reset": answer(204, ""),
+		})
+		c := container(azLike, NewControlPlane(azLike), s.URL)
+		var wg sync.WaitGroup
+		errs := make(chan error, 8)
+		for range 8 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				errs <- c.Reset(context.Background())
+			}()
+		}
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			if err != nil {
+				t.Fatalf("reset: %v", err)
+			}
+		}
+	}
+}
+
+// A legacy request that fails after a contract 404 reports its own error, not the 404.
+func TestControlPlane_FailedFallbackReportsItsError(t *testing.T) {
+	s := newStub(t, map[string]http.HandlerFunc{
+		"GET /_floci/health": answer(200, `{"status":"UP"}`),
+		"POST /_admin/reset": func(w http.ResponseWriter, _ *http.Request) {
+			// Drop the connection without an answer.
+			conn, _, _ := w.(http.Hijacker).Hijack()
+			_ = conn.Close()
+		},
+	})
+	err := container(azLike, NewControlPlane(azLike), s.URL).Reset(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "/_admin/reset failed") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// A 200 health answer whose body breaks off is no answer: the container is not ready on it.
+func TestControlPlane_TruncatedHealthIsNotReady(t *testing.T) {
+	s := newStub(t, map[string]http.HandlerFunc{
+		"GET /_floci/health": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "100")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"status":"UP","cl`))
+		},
+	})
+	ready, last, err := NewControlPlane(awsLike).probe(context.Background(), http.DefaultClient, s.URL)
+	if ready || err != nil || !strings.Contains(last, "GET /_floci/health:") {
+		t.Fatalf("ready = %v, last = %q, err = %v", ready, last, err)
 	}
 }
 
