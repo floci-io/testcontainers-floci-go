@@ -233,13 +233,18 @@ func (cp *ControlPlane) probe(ctx context.Context, client *http.Client, baseURL 
 // waitHealthy polls the health path on baseURL every interval until it answers 200, the context
 // ends, or alive reports the container gone.
 func (cp *ControlPlane) waitHealthy(ctx context.Context, client *http.Client, baseURL string, interval time.Duration, alive func(context.Context) error) error {
+	var last string
 	for {
-		ready, last, err := cp.probe(ctx, client, baseURL)
+		ready, answer, err := cp.probe(ctx, client, baseURL)
 		if err != nil {
 			return err
 		}
 		if ready {
 			return nil
+		}
+		// A probe cut short by the deadline only reports the deadline: keep the answer before it.
+		if ctx.Err() == nil || last == "" {
+			last = answer
 		}
 		select {
 		case <-ctx.Done():
