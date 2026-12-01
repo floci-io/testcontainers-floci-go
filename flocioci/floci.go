@@ -57,12 +57,17 @@ const (
 
 // ociDescriptor is the OCI emulator (floci/floci-oci) as data, for the shared core.
 var ociDescriptor = core.Descriptor{
-	Name:           "oci",
-	DefaultImage:   defaultImage,
-	Port:           flociPort,
-	EnvPrefix:      "FLOCI_OCI_",
-	HealthPath:     "/_floci-oci/health",
-	ResetPath:      "/_floci-oci/state/reset",
+	Name:         "oci",
+	DefaultImage: defaultImage,
+	Port:         flociPort,
+	EnvPrefix:    "FLOCI_OCI_",
+	// Pre-contract images (before 0.7.0) serve the control plane under /_floci-oci, with no
+	// TLS certificate endpoint.
+	LegacyPaths: core.ControlPaths{
+		Health: "/_floci-oci/health",
+		Init:   "/_floci-oci/init",
+		Reset:  "/_floci-oci/state/reset",
+	},
 	LogLevelEnv:    "QUARKUS_LOG_CATEGORY__IO_FLOCI_OCI__LEVEL",
 	StartupTimeout: 120 * time.Second,
 	// Services that spawn sibling containers, from the emulator's source: the ones with a mock switch.
@@ -280,6 +285,16 @@ func (s *Container) Reset(ctx context.Context) error {
 		return errors.New("floci: Reset needs a container started by Run")
 	}
 	return s.core.Reset(ctx)
+}
+
+// GetTLSCertificate returns the PEM certificate clients must trust to reach the emulator over
+// HTTPS (on the same port as plain HTTP once FLOCI_OCI_TLS_ENABLED=true). Images older than
+// floci-oci 0.7.0 serve no certificate, so it fails on them. It fails unless TLS is enabled.
+func (s *Container) GetTLSCertificate(ctx context.Context) (string, error) {
+	if s.core == nil {
+		return "", errors.New("floci: GetTLSCertificate needs a container started by Run")
+	}
+	return s.core.TLSCertificate(ctx)
 }
 
 // Terminate stops and removes the container through the embedded Container (so a wrapper

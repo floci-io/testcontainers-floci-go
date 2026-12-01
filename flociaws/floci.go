@@ -41,14 +41,20 @@ const (
 
 // awsDescriptor is the AWS emulator (floci/floci) as data, for the shared core.
 var awsDescriptor = core.Descriptor{
-	Name:           "aws",
-	DefaultImage:   defaultImage,
-	Port:           flociPort,
-	EnvPrefix:      "FLOCI_",
-	HealthPath:     "/_floci/health",
-	ResetPath:      "/_floci/state/reset",
-	LogLevelEnv:    "QUARKUS_LOG_CATEGORY__IO_GITHUB_HECTORVENT__LEVEL",
-	StartupTimeout: 120 * time.Second,
+	Name:         "aws",
+	DefaultImage: defaultImage,
+	Port:         flociPort,
+	EnvPrefix:    "FLOCI_",
+	// Pre-contract images (before 2.6.0) serve the contract paths except the TLS certificate.
+	LegacyPaths: core.ControlPaths{
+		Health:  "/_floci/health",
+		Init:    "/_floci/init",
+		Reset:   "/_floci/state/reset",
+		TLSCert: "/_floci/ca.pem",
+	},
+	TLSCertNeedsTLS: true,
+	LogLevelEnv:     "QUARKUS_LOG_CATEGORY__IO_GITHUB_HECTORVENT__LEVEL",
+	StartupTimeout:  120 * time.Second,
 	// RDS clients connect to the endpoint the API returns, so it must be reachable from the host.
 	HostSettings: []core.HostSetting{{Token: "RDS", Setting: "ENDPOINT_HOST"}},
 	// Services that spawn sibling containers, mirroring requiresDockerSocket() in the Java module.
@@ -750,6 +756,15 @@ func (s *Container) Reset(ctx context.Context) error {
 		return errors.New("floci: Reset needs a container started by Run")
 	}
 	return s.core.Reset(ctx)
+}
+
+// GetTLSCertificate returns the PEM certificate clients must trust to reach the emulator over
+// HTTPS (on the same port as plain HTTP once FLOCI_TLS_ENABLED=true). It fails unless TLS is enabled.
+func (s *Container) GetTLSCertificate(ctx context.Context) (string, error) {
+	if s.core == nil {
+		return "", errors.New("floci: GetTLSCertificate needs a container started by Run")
+	}
+	return s.core.TLSCertificate(ctx)
 }
 
 // Terminate stops and removes the container through the embedded Container (so a wrapper

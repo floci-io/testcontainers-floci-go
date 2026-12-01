@@ -18,6 +18,9 @@ import (
 )
 
 func TestS3Example(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs Docker")
+	}
 	ctx := context.Background()
 
 	// Start Floci

@@ -49,6 +49,7 @@ func siblings(t *testing.T, resourceNamespace string) int {
 // Terminate removes the sibling containers Floci spawned; the ECR registry is one, started by
 // CreateRepository.
 func TestRun_TerminateRemovesSiblings(t *testing.T) {
+	integration(t)
 	ctx := context.Background()
 
 	container, err := floci.Run(ctx, testImage)
@@ -79,6 +80,7 @@ func TestRun_TerminateRemovesSiblings(t *testing.T) {
 // RDS endpoints point at the Docker host and its published proxy port, so a host-side client
 // can connect on any OS (Floci otherwise advertises a bridge address only Linux can reach).
 func TestRun_RdsEndpointIsReachable(t *testing.T) {
+	integration(t)
 	ctx := context.Background()
 
 	rdsCfg := floci.DefaultRdsConfig()

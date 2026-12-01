@@ -574,6 +574,7 @@ fc, err := flociaws.Run(ctx, "floci/floci:latest", // image: pin a specific tag 
 | `GetMappedPort(ctx, port)` | Host port mapped from the given container port |
 | `GetResourceNamespace()` | Unique prefix (`tc-…`) of the sibling containers' names, so parallel runs never collide |
 | `Reset(ctx)` | Wipes all emulator state (buckets, queues, tables, …) without restarting the container |
+| `GetTLSCertificate(ctx)` | PEM certificate to trust over HTTPS (on the same port once `FLOCI_TLS_ENABLED=true`); an error while TLS is disabled |
 
 ### Dedicated network
 
@@ -598,6 +599,31 @@ reaper does not track them. `Terminate` (and so `testcontainers.CleanupContainer
 stopping Floci, found by the `floci_namespace` label that holds the container's resource namespace. Containers that
 share a namespace (set through `testcontainers.WithEnv` on `FLOCI_DOCKER_RESOURCE_NAMESPACE`) lose their
 siblings together.
+
+### Control plane
+
+Every cloud module talks to its emulator through the same control-plane paths, under `/_floci`:
+
+| Purpose | Path | Used by |
+|---|---|---|
+| Readiness | `GET /_floci/health` | `Run` waits for HTTP 200; a 503 (`"status": "DOWN"`) keeps it waiting |
+| Startup hooks | `GET /_floci/init` | not used by the Go modules; `completed.ready` tells when init hooks have run |
+| State reset | `POST /_floci/state/reset` | `Reset(ctx)`; any 2xx is success |
+| TLS certificate | `GET /_floci/tls-cert` | `GetTLSCertificate(ctx)` |
+
+If the health answer names another cloud (its `cloud` field), `Run` fails at once with a message such as
+`port 4566 answered as floci-az, expected floci (aws)`.
+
+Images older than the first releases serving this contract (floci 2.6.0, floci-az 0.18.0, floci-gcp 0.14.0 and
+floci-oci 0.7.0) still work. When `/_floci/health` answers 404, the container
+switches to its cloud's older paths for the rest of its life: `/_floci-gcp/*` on GCP, `/_floci-oci/*` on OCI. Azure
+and AWS images serve the same health path either way, so there a 404 on the contract path falls back per call:
+Azure resets on `POST /_admin/reset`, and AWS reads the certificate from `/_floci/ca.pem`. The AWS fallback applies
+only when the container's final environment has `FLOCI_TLS_ENABLED=true`, however it was set; otherwise
+a 404 on `/_floci/tls-cert` is reported as "TLS is not enabled". On GCP and OCI, a 503 on
+`/_floci/health` that is not a Floci `UP`/`DOWN` answer also sends the container to the legacy paths when the legacy
+health path answers. Older OCI images serve
+no certificate, so `GetTLSCertificate` reports it as not available.
 
 ### Docker socket
 
@@ -665,6 +691,7 @@ the same name:
 | `GetEndpoint()` | `http://host:port`, the base URL of every GCP service (REST and gRPC on the one port) |
 | `GetProjectID()` | Default project ID (`floci-local`, or the one `WithProjectID` set) |
 | `GetEmulatorEnv()` | Map of the emulator variables, below |
+| `GetTLSCertificate(ctx)` | PEM certificate to trust over HTTPS (on the same port once `FLOCI_GCP_TLS_ENABLED=true`); an error while TLS is disabled |
 | `GetDedicatedNetworkName()` | Docker network name (empty if none) |
 | `GetMappedPort(ctx, port)` | Host port mapped from the given container port |
 | `GetResourceNamespace()` | Unique prefix (`tc-…`) of the sibling containers' names |
@@ -692,6 +719,7 @@ the same name:
 | `GetFingerprint()` | API key fingerprint (`aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99`, a placeholder) |
 | `GetPrivateKeyPEM()` | RSA private key in PEM form, generated for this container (or the one `WithPrivateKeyPEM` supplied) |
 | `GetConfigFileContents(keyFile, profile...)` | OCI configuration file (`~/.oci/config` format) with one profile (`DEFAULT` unless named) whose `key_file` is `keyFile` |
+| `GetTLSCertificate(ctx)` | PEM certificate to trust over HTTPS (on the same port once `FLOCI_OCI_TLS_ENABLED=true`); an error while TLS is disabled, and on images older than floci-oci 0.7.0 |
 | `GetDedicatedNetworkName()` | Docker network name (empty if none) |
 | `GetMappedPort(ctx, port)` | Host port mapped from the given container port |
 | `GetResourceNamespace()` | Unique prefix (`tc-…`) of the sibling containers' names |
@@ -730,12 +758,16 @@ Every emulator publishes `latest`, `x.y.z` and `nightly` tags. The AWS emulator 
 
 ```bash
 go build ./... && go vet ./...            # compile and vet all packages
+go test -short ./...                      # unit tests only, no Docker needed
 go test ./...                             # all tests
-go test -v -run TestRun_DefaultConfig .   # a single test
+go test -v -run TestRun_DefaultConfig ./flociaws   # a single test
 ```
 
-Everything except the `*_internal_test.go` files starts real Floci containers, so Docker must be running; the
-images are pulled automatically on first run.
+Every test outside `internal/core` and the `*_internal_test.go` files starts real Floci containers, so Docker must
+be running for `go test ./...`; `-short` skips those. The integration tests run on the images pinned in
+`.github/docker-images.txt`: the full suite on the first releases serving the `/_floci` control plane, and
+`TestFallback_PreContractImage` on older images, so the fallback paths stay covered. Images are pulled automatically
+on first run.
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the branching model and how to add a service.
 
 ## Other languages

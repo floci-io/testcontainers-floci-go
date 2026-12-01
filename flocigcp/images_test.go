@@ -4,23 +4,43 @@ import (
 	"bufio"
 	"os"
 	"strings"
+	"testing"
 )
 
-// testImage is the pinned floci/floci-gcp tag from .github/docker-images.txt, the single place
-// the integration tests and CI take it from.
-var testImage = pinnedImage("floci/floci-gcp:")
+// The pinned floci/floci-gcp tags from .github/docker-images.txt, the single place the integration
+// tests and CI take them from: testImage is the contract image the suite runs on, and
+// preContractImage the older image the fallback test runs on.
+var (
+	testImage        = pinnedImage("floci/floci-gcp:", "contract")
+	preContractImage = pinnedImage("floci/floci-gcp:", "pre-contract")
+)
 
-func pinnedImage(prefix string) string {
+// pinnedImage returns the image starting with prefix in the given "# set: <name>" section.
+func pinnedImage(prefix, set string) string {
 	f, err := os.Open("../.github/docker-images.txt")
 	if err != nil {
 		panic("reading the pinned images: " + err.Error())
 	}
 	defer f.Close()
+	current := ""
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
-		if line := strings.TrimSpace(scanner.Text()); strings.HasPrefix(line, prefix) {
+		line := strings.TrimSpace(scanner.Text())
+		if name, ok := strings.CutPrefix(line, "# set:"); ok {
+			current = strings.TrimSpace(name)
+			continue
+		}
+		if current == set && strings.HasPrefix(line, prefix) {
 			return line
 		}
 	}
-	panic("no " + prefix + " image in .github/docker-images.txt")
+	panic("no " + prefix + " image in the " + set + " set of .github/docker-images.txt")
+}
+
+// integration skips a test that needs Docker under go test -short, which runs the unit tests only.
+func integration(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("integration test: needs Docker (skipped by -short)")
+	}
 }
