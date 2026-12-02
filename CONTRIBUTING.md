@@ -15,7 +15,7 @@ Thank you for your interest in contributing! This is a community-driven Testcont
 
 ### Prerequisites
 
-- Go 1.25+
+- Go 1.26+
 - Docker (required to run the container in tests)
 
 ### Build & Test
