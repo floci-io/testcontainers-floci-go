@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/floci-io/testcontainers-floci-go/compare/v1.2.0...v1.3.0) (2026-12-02)
+
+
+### Features
+
+* call the /_floci control plane on every cloud, with a fallback for older images ([#53](https://github.com/floci-io/testcontainers-floci-go/issues/53)) ([f2ff15a](https://github.com/floci-io/testcontainers-floci-go/commit/f2ff15a8cddb847793d57e855899fd05264ec7b8))
+
 ## [1.2.0](https://github.com/floci-io/testcontainers-floci-go/compare/v1.1.0...v1.2.0) (2026-10-15)
 
 
