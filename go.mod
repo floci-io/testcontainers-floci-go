@@ -1,6 +1,6 @@
 module github.com/floci-io/testcontainers-floci-go
 
-go 1.25.0
+go 1.26.0
 
 require (
 	github.com/Azure/azure-sdk-for-go/sdk/storage/azblob v1.8.3

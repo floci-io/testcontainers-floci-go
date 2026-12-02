@@ -33,9 +33,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        go-version: ["1.25", "stable"]
+        go-version: ["1.26", "stable"]
         # v0.42.0+ only: the moby/moby migration in v0.42.0 breaks compilation against older releases
-        tc-version: ["v0.42.0", "v0.43.0", "v0.44.0"]
+        tc-version: ["v0.42.0", "v0.43.0", "v0.44.0", "v0.45.0"]
     steps:
       - uses: actions/checkout@v7
 

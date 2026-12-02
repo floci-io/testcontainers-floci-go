@@ -750,7 +750,7 @@ Every emulator publishes `latest`, `x.y.z` and `nightly` tags. The AWS emulator 
 
 ## Requirements
 
-- Go 1.25+
+- Go 1.26+
 - Docker (running locally or in CI)
 - [testcontainers-go](https://github.com/testcontainers/testcontainers-go) (version pinned in `go.mod`)
 
