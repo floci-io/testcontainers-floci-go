@@ -67,6 +67,8 @@ type Descriptor struct {
 	TLSCertNeedsTLS bool
 	LogLevelEnv     string // env var that sets the emulator's log level
 	MockSetting     string // a service's mock switch; "MOCK" when empty
+	BaseURLEnv      string // env var holding the emulator's external base URL, e.g. "FLOCI_BASE_URL"
+	HostnameEnv     string // env var overriding the advertised hostname, e.g. "FLOCI_HOSTNAME"
 	StartupTimeout  time.Duration
 	SocketServices  []SocketService
 	HostSettings    []HostSetting
@@ -165,6 +167,32 @@ func (r Request) NeedsDockerSocket(env map[string]string) bool {
 	return r.Descriptor.DockerSocketRequired(env)
 }
 
+const (
+	startScriptPath  = "/tmp/testcontainers-floci-start.sh"
+	startScriptReady = startScriptPath + ".ready"
+)
+
+// StartScript builds the /bin/sh wrapper script that exports envName to baseURL and execs the
+// container's original entrypoint and command so the emulator stays PID 1.
+func StartScript(envName, baseURL string, command []string) string {
+	var b strings.Builder
+	b.WriteString("#!/bin/sh\nexport ")
+	b.WriteString(envName)
+	b.WriteByte('=')
+	b.WriteString(shellQuote(baseURL))
+	b.WriteString("\nexec")
+	for _, part := range command {
+		b.WriteByte(' ')
+		b.WriteString(shellQuote(part))
+	}
+	b.WriteByte('\n')
+	return b.String()
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
+}
+
 // Options returns the customizers for testcontainers.Run: the module defaults, then the
 // caller's customizers, then a final step that sees the fully customized request. That last
 // step records the final environment and decides the Docker socket mount and the HTTPS wait
@@ -217,9 +245,110 @@ func (r Request) Options(network *testcontainers.DockerNetwork, customizers []te
 				hc.Binds = append(hc.Binds, DockerSocket+":"+DockerSocket)
 			}
 		}
+		if err := r.configureBaseURL(req); err != nil {
+			return err
+		}
 		return nil
 	}))
 	return opts, &finalEnv
+}
+
+// configureBaseURL wraps the container entrypoint so it waits until PostStarts writes the
+// mapped host endpoint into FLOCI_BASE_URL, unless the caller already set BaseURLEnv or
+// HostnameEnv.
+func (r Request) configureBaseURL(req *testcontainers.GenericContainerRequest) error {
+	d := r.Descriptor
+	if d.BaseURLEnv == "" {
+		return nil
+	}
+	if _, ok := req.Env[d.BaseURLEnv]; ok {
+		return nil
+	}
+	if d.HostnameEnv != "" {
+		if _, ok := req.Env[d.HostnameEnv]; ok {
+			return nil
+		}
+	}
+	if req.Reuse {
+		return nil
+	}
+
+	entrypoint := req.Entrypoint
+	cmd := req.Cmd
+	if len(entrypoint) == 0 || len(cmd) == 0 {
+		if req.Image == "" {
+			if len(entrypoint) == 0 && len(cmd) == 0 {
+				return nil
+			}
+		} else {
+			imgEntrypoint, imgCmd, err := inspectImageCommand(context.Background(), req.Image)
+			if err != nil {
+				return fmt.Errorf("inspecting image %q for base URL wrapper: %w", req.Image, err)
+			}
+			if len(entrypoint) == 0 {
+				entrypoint = imgEntrypoint
+			}
+			if len(cmd) == 0 {
+				cmd = imgCmd
+			}
+		}
+	}
+
+	original := make([]string, 0, len(entrypoint)+len(cmd))
+	original = append(original, entrypoint...)
+	original = append(original, cmd...)
+	if len(original) == 0 {
+		return nil
+	}
+
+	req.Entrypoint = []string{"sh"}
+	req.Cmd = []string{"-c", "while [ ! -f " + startScriptReady + " ]; do sleep 0.1; done; exec sh " + startScriptPath}
+	req.LifecycleHooks = append(req.LifecycleHooks, testcontainers.ContainerLifecycleHooks{
+		PostStarts: []testcontainers.ContainerHook{
+			func(ctx context.Context, c testcontainers.Container) error {
+				endpoint, err := c.PortEndpoint(ctx, d.PortSpec(), "http")
+				if err != nil {
+					return fmt.Errorf("getting %s endpoint for base URL: %w", d.Name, err)
+				}
+				if err := c.CopyToContainer(ctx, []byte(StartScript(d.BaseURLEnv, endpoint, original)), startScriptPath, 0o755); err != nil {
+					return fmt.Errorf("copying base URL start script: %w", err)
+				}
+				if err := c.CopyToContainer(ctx, []byte{}, startScriptReady, 0o644); err != nil {
+					return fmt.Errorf("copying base URL ready marker: %w", err)
+				}
+				return nil
+			},
+		},
+	})
+	return nil
+}
+
+func inspectImageCommand(ctx context.Context, image string) ([]string, []string, error) {
+	cli, err := testcontainers.NewDockerClientWithOpts(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer cli.Close()
+
+	img, err := cli.ImageInspect(ctx, image)
+	if err != nil {
+		provider, perr := testcontainers.NewDockerProvider()
+		if perr != nil {
+			return nil, nil, perr
+		}
+		defer provider.Close()
+		if perr := provider.PullImage(ctx, image); perr != nil {
+			return nil, nil, perr
+		}
+		img, err = cli.ImageInspect(ctx, image)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	if img.Config == nil {
+		return nil, nil, nil
+	}
+	return img.Config.Entrypoint, img.Config.Cmd, nil
 }
 
 // setHostSettings points every unset host setting of an enabled service at the Docker host,
