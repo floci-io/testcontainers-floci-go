@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"maps"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/testcontainers/testcontainers-go"
@@ -54,6 +55,8 @@ var awsDescriptor = core.Descriptor{
 	},
 	TLSCertNeedsTLS: true,
 	LogLevelEnv:     "QUARKUS_LOG_CATEGORY__IO_GITHUB_HECTORVENT__LEVEL",
+	BaseURLEnv:      "FLOCI_BASE_URL",
+	HostnameEnv:     "FLOCI_HOSTNAME",
 	StartupTimeout:  120 * time.Second,
 	// RDS clients connect to the endpoint the API returns, so it must be reachable from the host.
 	HostSettings: []core.HostSetting{{Token: "RDS", Setting: "ENDPOINT_HOST"}},
@@ -66,12 +69,19 @@ var awsDescriptor = core.Descriptor{
 		{Token: "ECS", Mockable: true},
 		{Token: "EKS", Mockable: true},
 		{Token: "ELASTICACHE"},
+		{Token: "EMR", Needs: needsDockerRunner},
+		{Token: "EMRSERVERLESS", Needs: needsDockerRunner},
 		{Token: "LAMBDA"},
 		{Token: "MSK", Mockable: true},
 		{Token: "NEPTUNE"},
 		{Token: "OPENSEARCH", Mockable: true},
 		{Token: "RDS"},
 	},
+}
+
+func needsDockerRunner(setting func(name string) string) bool {
+	mode := strings.TrimSpace(setting("RUNNER_MODE"))
+	return mode != "" && !strings.EqualFold(mode, "immediate")
 }
 
 // FlociContainer is a builder for a Floci testcontainer.

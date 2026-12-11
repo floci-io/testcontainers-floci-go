@@ -2,6 +2,7 @@ package flociaws_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -230,5 +231,58 @@ func TestRun_TerminateGoesThroughAssignedWrapper(t *testing.T) {
 	}
 	if !wrapper.called {
 		t.Fatal("Terminate skipped the assigned wrapper")
+	}
+}
+
+func createQueueAndGetURL(t *testing.T, ctx context.Context, c *floci.Container, queueName string) string {
+	t.Helper()
+	cfg, err := config.LoadDefaultConfig(ctx,
+		config.WithRegion(c.GetRegion()),
+		config.WithBaseEndpoint(c.GetEndpoint()),
+		config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(
+			c.GetAccessKey(), c.GetSecretKey(), "")))
+	if err != nil {
+		t.Fatalf("aws config: %v", err)
+	}
+	client := sqs.NewFromConfig(cfg)
+	out, err := client.CreateQueue(ctx, &sqs.CreateQueueInput{QueueName: aws.String(queueName)})
+	if err != nil {
+		t.Fatalf("create queue: %v", err)
+	}
+	return aws.ToString(out.QueueUrl)
+}
+
+func TestRun_MappedEndpointAsBaseURL(t *testing.T) {
+	integration(t)
+	ctx := context.Background()
+
+	c, err := floci.Run(ctx, testImage)
+	testcontainers.CleanupContainer(t, c)
+	if err != nil {
+		t.Fatalf("starting container: %v", err)
+	}
+
+	queueURL := createQueueAndGetURL(t, ctx, c, "mapped-base-url")
+	wantPrefix := c.GetEndpoint() + "/"
+	if !strings.HasPrefix(queueURL, wantPrefix) {
+		t.Fatalf("QueueUrl = %q, want prefix %q", queueURL, wantPrefix)
+	}
+}
+
+func TestRun_KeepsCallerBaseURL(t *testing.T) {
+	integration(t)
+	ctx := context.Background()
+
+	c, err := floci.Run(ctx, testImage, testcontainers.WithEnv(map[string]string{
+		"FLOCI_BASE_URL": "http://floci.example:4566",
+	}))
+	testcontainers.CleanupContainer(t, c)
+	if err != nil {
+		t.Fatalf("starting container: %v", err)
+	}
+
+	queueURL := createQueueAndGetURL(t, ctx, c, "custom-base-url")
+	if !strings.HasPrefix(queueURL, "http://floci.example:4566/") {
+		t.Fatalf("QueueUrl = %q, want prefix %q", queueURL, "http://floci.example:4566/")
 	}
 }

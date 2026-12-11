@@ -129,3 +129,58 @@ func TestOptions_HTTPSWaitFollowsACallersStrategy(t *testing.T) {
 		t.Fatalf("second wait = %+v, want the HTTPS health wait", got[1])
 	}
 }
+
+func TestStartScript_QuotingAndFormat(t *testing.T) {
+	got := StartScript("FLOCI_BASE_URL", "http://localhost:32768", []string{"/opt/floci", "--flag=a b", "it's"})
+	want := "#!/bin/sh\nexport FLOCI_BASE_URL='http://localhost:32768'\nexec '/opt/floci' '--flag=a b' 'it'\"'\"'s'\n"
+	if got != want {
+		t.Fatalf("StartScript() =\n%q\nwant:\n%q", got, want)
+	}
+}
+
+func TestOptions_BaseURLOptOut(t *testing.T) {
+	desc := testDescriptor
+	desc.BaseURLEnv = "FLOCI_TEST_BASE_URL"
+	desc.HostnameEnv = "FLOCI_TEST_HOSTNAME"
+	off := false
+
+	for _, env := range []map[string]string{
+		{"FLOCI_TEST_BASE_URL": "http://custom:4500"},
+		{"FLOCI_TEST_HOSTNAME": "custom.local"},
+	} {
+		opts, _ := Request{Descriptor: desc, Image: "floci/floci-test:latest", Env: env, Ports: []int{4500}, DockerSocket: &off}.Options(
+			nil,
+			[]testcontainers.ContainerCustomizer{testcontainers.WithEntrypoint("/bin/floci"), testcontainers.WithCmd("--port", "4500")},
+		)
+		req := &testcontainers.GenericContainerRequest{ContainerRequest: testcontainers.ContainerRequest{Image: "floci/floci-test:latest"}}
+		for _, opt := range opts {
+			if err := opt.Customize(req); err != nil {
+				t.Fatalf("customize: %v", err)
+			}
+		}
+		if len(req.Entrypoint) != 1 || req.Entrypoint[0] != "/bin/floci" {
+			t.Fatalf("expected original entrypoint preserved when %v set, got %v", env, req.Entrypoint)
+		}
+		if len(req.LifecycleHooks) != 0 {
+			t.Fatalf("expected no base URL hook when %v set, got %d hooks", env, len(req.LifecycleHooks))
+		}
+	}
+
+	// Without opt-out, a caller-provided entrypoint/cmd is wrapped cleanly without inspecting Docker.
+	opts, _ := Request{Descriptor: desc, Ports: []int{4500}, DockerSocket: &off}.Options(
+		nil,
+		[]testcontainers.ContainerCustomizer{testcontainers.WithEntrypoint("/bin/floci"), testcontainers.WithCmd("--port", "4500")},
+	)
+	req := &testcontainers.GenericContainerRequest{}
+	for _, opt := range opts {
+		if err := opt.Customize(req); err != nil {
+			t.Fatalf("customize: %v", err)
+		}
+	}
+	if len(req.Entrypoint) != 1 || req.Entrypoint[0] != "sh" {
+		t.Fatalf("expected wrapped sh entrypoint, got %v", req.Entrypoint)
+	}
+	if len(req.LifecycleHooks) != 1 || len(req.LifecycleHooks[0].PostStarts) != 1 {
+		t.Fatalf("expected PostStarts hook for start script, got %+v", req.LifecycleHooks)
+	}
+}

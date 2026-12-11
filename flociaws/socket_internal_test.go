@@ -289,3 +289,33 @@ func TestDescriptor_LegacyPaths(t *testing.T) {
 		t.Fatal("the ca.pem fallback must need TLS on, so a 404 on /_floci/tls-cert means a pre-contract image")
 	}
 }
+
+func TestDockerSocket_EmrRunnerMode(t *testing.T) {
+	tests := []struct {
+		name string
+		env  map[string]string
+		want bool
+	}{
+		{"emr docker", map[string]string{"FLOCI_SERVICES_EMR_RUNNER_MODE": "docker"}, true},
+		{"emr uppercase docker", map[string]string{"FLOCI_SERVICES_EMR_RUNNER_MODE": "DOCKER"}, true},
+		{"emr custom non-immediate", map[string]string{"FLOCI_SERVICES_EMR_RUNNER_MODE": "container"}, true},
+		{"emr immediate", map[string]string{"FLOCI_SERVICES_EMR_RUNNER_MODE": "immediate"}, false},
+		{"emr uppercase immediate", map[string]string{"FLOCI_SERVICES_EMR_RUNNER_MODE": "IMMEDIATE"}, false},
+		{"emr docker but disabled", map[string]string{"FLOCI_SERVICES_EMR_ENABLED": "false", "FLOCI_SERVICES_EMR_RUNNER_MODE": "docker"}, false},
+		{"emrserverless docker", map[string]string{"FLOCI_SERVICES_EMRSERVERLESS_RUNNER_MODE": "docker"}, true},
+		{"emrserverless uppercase docker", map[string]string{"FLOCI_SERVICES_EMRSERVERLESS_RUNNER_MODE": "DOCKER"}, true},
+		{"emrserverless immediate", map[string]string{"FLOCI_SERVICES_EMRSERVERLESS_RUNNER_MODE": "immediate"}, false},
+		{"emrserverless docker but disabled", map[string]string{"FLOCI_SERVICES_EMRSERVERLESS_ENABLED": "false", "FLOCI_SERVICES_EMRSERVERLESS_RUNNER_MODE": "docker"}, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newBuilder()
+			disableSocketServices(c)
+			req, _ := buildRequest(t, c, testcontainers.WithEnv(tt.env))
+			if got := mountsDockerSocket(req); got != tt.want {
+				t.Fatalf("mountsDockerSocket(%v) = %v, want %v", tt.env, got, tt.want)
+			}
+		})
+	}
+}
