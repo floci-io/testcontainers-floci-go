@@ -628,8 +628,8 @@ no certificate, so `GetTLSCertificate` reports it as not available.
 ### Docker socket
 
 Services that spawn sibling containers (Lambda, RDS, ElastiCache, ECS, EC2, EKS, ECR, MSK, OpenSearch, Athena,
-CodeBuild, Neptune) need the host Docker socket. The module mounts it only while at least one of them is enabled and not in
-`Mock` mode; all services are enabled by default, so a default container gets it. Override the detection with
+CodeBuild, Neptune, plus EMR and EMR Serverless when `RUNNER_MODE=docker`) need the host Docker socket. The module mounts it only while at least one of them is enabled and not in
+`Mock` mode (or `docker` runner mode for EMR / EMR Serverless); all services are enabled by default, so a default container gets it. Override the detection with
 `flociaws.WithDockerSocket(false)` on hosts where the socket cannot be mounted (rootless Podman with SELinux, some CI
 sandboxes), or `flociaws.WithDockerSocket(true)` to always mount it.
 

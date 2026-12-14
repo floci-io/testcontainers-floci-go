@@ -275,19 +275,19 @@ func (r Request) configureBaseURL(req *testcontainers.GenericContainerRequest) e
 
 	entrypoint := req.Entrypoint
 	cmd := req.Cmd
-	if len(entrypoint) == 0 || len(cmd) == 0 {
-		if req.Image == "" {
-			if len(entrypoint) == 0 && len(cmd) == 0 {
-				return nil
+	if len(entrypoint) == 0 {
+		if req.Image != "" {
+			timeout := d.StartupTimeout
+			if timeout <= 0 {
+				timeout = time.Minute
 			}
-		} else {
-			imgEntrypoint, imgCmd, err := inspectImageCommand(context.Background(), req.Image)
+			inspectCtx, cancel := context.WithTimeout(context.Background(), timeout)
+			imgEntrypoint, imgCmd, err := inspectImageCommand(inspectCtx, req.Image)
+			cancel()
 			if err != nil {
 				return fmt.Errorf("inspecting image %q for base URL wrapper: %w", req.Image, err)
 			}
-			if len(entrypoint) == 0 {
-				entrypoint = imgEntrypoint
-			}
+			entrypoint = imgEntrypoint
 			if len(cmd) == 0 {
 				cmd = imgCmd
 			}
@@ -303,7 +303,7 @@ func (r Request) configureBaseURL(req *testcontainers.GenericContainerRequest) e
 
 	req.Entrypoint = []string{"sh"}
 	req.Cmd = []string{"-c", "while [ ! -f " + startScriptReady + " ]; do sleep 0.1; done; exec sh " + startScriptPath}
-	req.LifecycleHooks = append(req.LifecycleHooks, testcontainers.ContainerLifecycleHooks{
+	baseURLHook := testcontainers.ContainerLifecycleHooks{
 		PostStarts: []testcontainers.ContainerHook{
 			func(ctx context.Context, c testcontainers.Container) error {
 				endpoint, err := c.PortEndpoint(ctx, d.PortSpec(), "http")
@@ -319,7 +319,8 @@ func (r Request) configureBaseURL(req *testcontainers.GenericContainerRequest) e
 				return nil
 			},
 		},
-	})
+	}
+	req.LifecycleHooks = append([]testcontainers.ContainerLifecycleHooks{baseURLHook}, req.LifecycleHooks...)
 	return nil
 }
 

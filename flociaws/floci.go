@@ -80,8 +80,7 @@ var awsDescriptor = core.Descriptor{
 }
 
 func needsDockerRunner(setting func(name string) string) bool {
-	mode := strings.TrimSpace(setting("RUNNER_MODE"))
-	return mode != "" && !strings.EqualFold(mode, "immediate")
+	return strings.EqualFold(strings.TrimSpace(setting("RUNNER_MODE")), "docker")
 }
 
 // FlociContainer is a builder for a Floci testcontainer.

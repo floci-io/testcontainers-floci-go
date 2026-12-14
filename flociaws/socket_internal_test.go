@@ -298,7 +298,7 @@ func TestDockerSocket_EmrRunnerMode(t *testing.T) {
 	}{
 		{"emr docker", map[string]string{"FLOCI_SERVICES_EMR_RUNNER_MODE": "docker"}, true},
 		{"emr uppercase docker", map[string]string{"FLOCI_SERVICES_EMR_RUNNER_MODE": "DOCKER"}, true},
-		{"emr custom non-immediate", map[string]string{"FLOCI_SERVICES_EMR_RUNNER_MODE": "container"}, true},
+		{"emr unsupported non-immediate", map[string]string{"FLOCI_SERVICES_EMR_RUNNER_MODE": "container"}, false},
 		{"emr immediate", map[string]string{"FLOCI_SERVICES_EMR_RUNNER_MODE": "immediate"}, false},
 		{"emr uppercase immediate", map[string]string{"FLOCI_SERVICES_EMR_RUNNER_MODE": "IMMEDIATE"}, false},
 		{"emr docker but disabled", map[string]string{"FLOCI_SERVICES_EMR_ENABLED": "false", "FLOCI_SERVICES_EMR_RUNNER_MODE": "docker"}, false},

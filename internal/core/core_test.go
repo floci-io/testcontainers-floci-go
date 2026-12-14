@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -182,5 +183,35 @@ func TestOptions_BaseURLOptOut(t *testing.T) {
 	}
 	if len(req.LifecycleHooks) != 1 || len(req.LifecycleHooks[0].PostStarts) != 1 {
 		t.Fatalf("expected PostStarts hook for start script, got %+v", req.LifecycleHooks)
+	}
+
+	// An explicit Entrypoint without Cmd does not inherit image Cmd or inspect Docker,
+	// and the base URL PostStarts hook runs ahead of caller PostStarts hooks.
+	callerHook := testcontainers.ContainerLifecycleHooks{
+		PostStarts: []testcontainers.ContainerHook{
+			func(context.Context, testcontainers.Container) error { return nil },
+		},
+	}
+	opts2, _ := Request{Descriptor: desc, Image: "floci/nonexistent:latest", Ports: []int{4500}, DockerSocket: &off}.Options(
+		nil,
+		[]testcontainers.ContainerCustomizer{
+			testcontainers.WithEntrypoint("/bin/custom-floci"),
+			testcontainers.WithLifecycleHooks(callerHook),
+		},
+	)
+	req2 := &testcontainers.GenericContainerRequest{ContainerRequest: testcontainers.ContainerRequest{Image: "floci/nonexistent:latest"}}
+	for _, opt := range opts2 {
+		if err := opt.Customize(req2); err != nil {
+			t.Fatalf("customize explicit entrypoint: %v", err)
+		}
+	}
+	if len(req2.Entrypoint) != 1 || req2.Entrypoint[0] != "sh" {
+		t.Fatalf("expected wrapped sh entrypoint, got %v", req2.Entrypoint)
+	}
+	if len(req2.LifecycleHooks) != 2 {
+		t.Fatalf("expected 2 lifecycle hooks (base URL prepended before caller), got %d", len(req2.LifecycleHooks))
+	}
+	if got := StartScript(desc.BaseURLEnv, "http://localhost:4500", []string{"/bin/custom-floci"}); got == "" {
+		t.Fatal("expected non-empty start script")
 	}
 }
