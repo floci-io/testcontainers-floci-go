@@ -18,6 +18,7 @@ import (
 	dockercontainer "github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
 	"github.com/testcontainers/testcontainers-go"
+	tclog "github.com/testcontainers/testcontainers-go/log"
 	tcnetwork "github.com/testcontainers/testcontainers-go/network"
 	"github.com/testcontainers/testcontainers-go/wait"
 )
@@ -157,6 +158,8 @@ type Request struct {
 	// Control is the container's control-plane state, shared by its readiness waits and its
 	// Reset and TLS certificate calls. Run sets it; Options makes a fresh one when it is nil.
 	Control *ControlPlane
+	// Ctx bounds image inspection during base URL wrapping when Options runs via Run.
+	Ctx context.Context
 }
 
 // NeedsDockerSocket reports whether the socket is mounted for the given final env.
@@ -269,44 +272,80 @@ func (r Request) configureBaseURL(req *testcontainers.GenericContainerRequest) e
 			return nil
 		}
 	}
+	// Reusable containers skip the wrapper so a subsequent run that reattaches to an
+	// existing container never blocks waiting for a start script, even though FLOCI_BASE_URL
+	// will not be injected on first creation unless set explicitly.
 	if req.Reuse {
 		return nil
 	}
 
-	entrypoint := req.Entrypoint
-	cmd := req.Cmd
-	if len(entrypoint) == 0 {
-		if req.Image != "" {
+	hostname, workingDir, user := req.Hostname, req.WorkingDir, req.User
+	logger := req.Logger
+	if logger == nil {
+		logger = tclog.Default()
+	}
+	scheme := "http"
+	if d.TLSEnabled(req.Env) {
+		scheme = "https"
+	}
+	prevConfig := req.ConfigModifier
+	var original []string
+
+	// Run entrypoint inspection inside ConfigModifier, after testcontainers-go has applied
+	// ImageSubstitutors, resolved ImagePlatform, and pulled the image.
+	req.ConfigModifier = func(cfg *dockercontainer.Config) {
+		if prevConfig != nil {
+			prevConfig(cfg)
+		} else {
+			cfg.Hostname = hostname
+			cfg.WorkingDir = workingDir
+			cfg.User = user
+		}
+
+		entrypoint := append([]string(nil), cfg.Entrypoint...)
+		cmd := append([]string(nil), cfg.Cmd...)
+		if len(entrypoint) == 0 && cfg.Image != "" {
+			parentCtx := r.Ctx
+			if parentCtx == nil {
+				parentCtx = context.Background()
+			}
 			timeout := d.StartupTimeout
 			if timeout <= 0 {
 				timeout = time.Minute
 			}
-			inspectCtx, cancel := context.WithTimeout(context.Background(), timeout)
-			imgEntrypoint, imgCmd, err := inspectImageCommand(inspectCtx, req.Image)
+			inspectCtx, cancel := context.WithTimeout(parentCtx, timeout)
+			imgEntrypoint, imgCmd, err := inspectImageCommandFn(inspectCtx, cfg.Image)
 			cancel()
 			if err != nil {
-				return fmt.Errorf("inspecting image %q for base URL wrapper: %w", req.Image, err)
+				// Skip wrapping rather than aborting container startup when inspection fails.
+				logger.Printf("testcontainers-floci: skipping %s wrapper: inspecting image %q: %v", d.BaseURLEnv, cfg.Image, err)
+				return
 			}
 			entrypoint = imgEntrypoint
 			if len(cmd) == 0 {
 				cmd = imgCmd
 			}
 		}
+
+		combined := make([]string, 0, len(entrypoint)+len(cmd))
+		combined = append(combined, entrypoint...)
+		combined = append(combined, cmd...)
+		if len(combined) == 0 {
+			return
+		}
+
+		original = combined
+		cfg.Entrypoint = []string{"sh"}
+		cfg.Cmd = []string{"-c", "while [ ! -f " + startScriptReady + " ]; do sleep 0.1; done; exec sh " + startScriptPath}
 	}
 
-	original := make([]string, 0, len(entrypoint)+len(cmd))
-	original = append(original, entrypoint...)
-	original = append(original, cmd...)
-	if len(original) == 0 {
-		return nil
-	}
-
-	req.Entrypoint = []string{"sh"}
-	req.Cmd = []string{"-c", "while [ ! -f " + startScriptReady + " ]; do sleep 0.1; done; exec sh " + startScriptPath}
 	baseURLHook := testcontainers.ContainerLifecycleHooks{
 		PostStarts: []testcontainers.ContainerHook{
 			func(ctx context.Context, c testcontainers.Container) error {
-				endpoint, err := c.PortEndpoint(ctx, d.PortSpec(), "http")
+				if len(original) == 0 {
+					return nil
+				}
+				endpoint, err := c.PortEndpoint(ctx, d.PortSpec(), scheme)
 				if err != nil {
 					return fmt.Errorf("getting %s endpoint for base URL: %w", d.Name, err)
 				}
@@ -324,6 +363,8 @@ func (r Request) configureBaseURL(req *testcontainers.GenericContainerRequest) e
 	return nil
 }
 
+var inspectImageCommandFn = inspectImageCommand
+
 func inspectImageCommand(ctx context.Context, image string) ([]string, []string, error) {
 	cli, err := testcontainers.NewDockerClientWithOpts(ctx)
 	if err != nil {
@@ -333,18 +374,7 @@ func inspectImageCommand(ctx context.Context, image string) ([]string, []string,
 
 	img, err := cli.ImageInspect(ctx, image)
 	if err != nil {
-		provider, perr := testcontainers.NewDockerProvider()
-		if perr != nil {
-			return nil, nil, perr
-		}
-		defer provider.Close()
-		if perr := provider.PullImage(ctx, image); perr != nil {
-			return nil, nil, perr
-		}
-		img, err = cli.ImageInspect(ctx, image)
-		if err != nil {
-			return nil, nil, err
-		}
+		return nil, nil, err
 	}
 	if img.Config == nil {
 		return nil, nil, nil
@@ -394,6 +424,7 @@ func dockerHost() (string, error) {
 // finalEnv is the environment the emulator actually started with.
 func Run(ctx context.Context, r Request, customizers ...testcontainers.ContainerCustomizer) (c *Container, finalEnv map[string]string, err error) {
 	d := r.Descriptor
+	r.Ctx = ctx
 	var network *testcontainers.DockerNetwork
 	if r.DedicatedNetwork {
 		network, err = tcnetwork.New(ctx)

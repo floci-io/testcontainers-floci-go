@@ -2,9 +2,12 @@ package core
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
+	dockercontainer "github.com/moby/moby/api/types/container"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 )
@@ -139,6 +142,34 @@ func TestStartScript_QuotingAndFormat(t *testing.T) {
 	}
 }
 
+type fakeBaseURLContainer struct {
+	testcontainers.Container
+	endpoint string
+	copied   []copiedFile
+}
+
+type copiedFile struct {
+	path  string
+	mode  int64
+	bytes []byte
+}
+
+func (f *fakeBaseURLContainer) PortEndpoint(_ context.Context, _ string, proto string) (string, error) {
+	if proto != "" && f.endpoint != "" {
+		return proto + "://" + f.endpoint, nil
+	}
+	return f.endpoint, nil
+}
+
+func (f *fakeBaseURLContainer) CopyToContainer(_ context.Context, content []byte, path string, mode int64) error {
+	f.copied = append(f.copied, copiedFile{path: path, mode: mode, bytes: append([]byte(nil), content...)})
+	return nil
+}
+
+type noopLogger struct{}
+
+func (noopLogger) Printf(string, ...any) {}
+
 func TestOptions_BaseURLOptOut(t *testing.T) {
 	desc := testDescriptor
 	desc.BaseURLEnv = "FLOCI_TEST_BASE_URL"
@@ -167,51 +198,112 @@ func TestOptions_BaseURLOptOut(t *testing.T) {
 		}
 	}
 
-	// Without opt-out, a caller-provided entrypoint/cmd is wrapped cleanly without inspecting Docker.
+	// Without opt-out, explicit entrypoint/cmd are wrapped in ConfigModifier without inspecting Docker.
+	prevInspector := inspectImageCommandFn
+	t.Cleanup(func() { inspectImageCommandFn = prevInspector })
+	inspectImageCommandFn = func(context.Context, string) ([]string, []string, error) {
+		return nil, nil, errors.New("unexpected image inspect when entrypoint is explicit")
+	}
+
 	opts, _ := Request{Descriptor: desc, Ports: []int{4500}, DockerSocket: &off}.Options(
 		nil,
 		[]testcontainers.ContainerCustomizer{testcontainers.WithEntrypoint("/bin/floci"), testcontainers.WithCmd("--port", "4500")},
 	)
-	req := &testcontainers.GenericContainerRequest{}
+	req := &testcontainers.GenericContainerRequest{ContainerRequest: testcontainers.ContainerRequest{Hostname: "floci-host"}}
 	for _, opt := range opts {
 		if err := opt.Customize(req); err != nil {
 			t.Fatalf("customize: %v", err)
 		}
 	}
-	if len(req.Entrypoint) != 1 || req.Entrypoint[0] != "sh" {
-		t.Fatalf("expected wrapped sh entrypoint, got %v", req.Entrypoint)
+	if req.ConfigModifier == nil {
+		t.Fatal("expected ConfigModifier for base URL wrapper")
+	}
+	cfg := &dockercontainer.Config{Entrypoint: req.Entrypoint, Cmd: req.Cmd}
+	req.ConfigModifier(cfg)
+	if cfg.Hostname != "floci-host" {
+		t.Fatalf("expected default Hostname preserved, got %q", cfg.Hostname)
+	}
+	if len(cfg.Entrypoint) != 1 || cfg.Entrypoint[0] != "sh" {
+		t.Fatalf("expected wrapped sh entrypoint, got %v", cfg.Entrypoint)
 	}
 	if len(req.LifecycleHooks) != 1 || len(req.LifecycleHooks[0].PostStarts) != 1 {
 		t.Fatalf("expected PostStarts hook for start script, got %+v", req.LifecycleHooks)
 	}
+	fakeCtr := &fakeBaseURLContainer{endpoint: "localhost:32768"}
+	if err := req.LifecycleHooks[0].PostStarts[0](context.Background(), fakeCtr); err != nil {
+		t.Fatalf("PostStarts: %v", err)
+	}
+	if len(fakeCtr.copied) != 2 || fakeCtr.copied[0].path != startScriptPath || fakeCtr.copied[1].path != startScriptReady {
+		t.Fatalf("unexpected PostStarts copies: %+v", fakeCtr.copied)
+	}
+	wantScript := StartScript(desc.BaseURLEnv, "http://localhost:32768", []string{"/bin/floci", "--port", "4500"})
+	if string(fakeCtr.copied[0].bytes) != wantScript {
+		t.Fatalf("copied script = %q, want %q", string(fakeCtr.copied[0].bytes), wantScript)
+	}
 
-	// An explicit Entrypoint without Cmd does not inherit image Cmd or inspect Docker,
-	// and the base URL PostStarts hook runs ahead of caller PostStarts hooks.
+	// Inspects the substituted image name from ConfigModifier (not the raw req.Image) and prepends ahead of caller hooks.
 	callerHook := testcontainers.ContainerLifecycleHooks{
 		PostStarts: []testcontainers.ContainerHook{
 			func(context.Context, testcontainers.Container) error { return nil },
 		},
 	}
-	opts2, _ := Request{Descriptor: desc, Image: "floci/nonexistent:latest", Ports: []int{4500}, DockerSocket: &off}.Options(
+	var inspectedImage string
+	inspectImageCommandFn = func(_ context.Context, image string) ([]string, []string, error) {
+		inspectedImage = image
+		return []string{"/opt/floci"}, []string{"--serve"}, nil
+	}
+	opts2, _ := Request{Descriptor: desc, Image: "floci/floci-test:latest", Ports: []int{4500}, DockerSocket: &off}.Options(
 		nil,
-		[]testcontainers.ContainerCustomizer{
-			testcontainers.WithEntrypoint("/bin/custom-floci"),
-			testcontainers.WithLifecycleHooks(callerHook),
-		},
+		[]testcontainers.ContainerCustomizer{testcontainers.WithLifecycleHooks(callerHook)},
 	)
-	req2 := &testcontainers.GenericContainerRequest{ContainerRequest: testcontainers.ContainerRequest{Image: "floci/nonexistent:latest"}}
+	req2 := &testcontainers.GenericContainerRequest{
+		ContainerRequest: testcontainers.ContainerRequest{Image: "floci/floci-test:latest"},
+	}
 	for _, opt := range opts2 {
 		if err := opt.Customize(req2); err != nil {
-			t.Fatalf("customize explicit entrypoint: %v", err)
+			t.Fatalf("customize image inspect: %v", err)
 		}
 	}
-	if len(req2.Entrypoint) != 1 || req2.Entrypoint[0] != "sh" {
-		t.Fatalf("expected wrapped sh entrypoint, got %v", req2.Entrypoint)
+	cfg2 := &dockercontainer.Config{Image: "mirror.local/floci/floci-test:latest"}
+	req2.ConfigModifier(cfg2)
+	if inspectedImage != "mirror.local/floci/floci-test:latest" {
+		t.Fatalf("inspected image = %q, want substituted mirror image", inspectedImage)
 	}
 	if len(req2.LifecycleHooks) != 2 {
 		t.Fatalf("expected 2 lifecycle hooks (base URL prepended before caller), got %d", len(req2.LifecycleHooks))
 	}
-	if got := StartScript(desc.BaseURLEnv, "http://localhost:4500", []string{"/bin/custom-floci"}); got == "" {
-		t.Fatal("expected non-empty start script")
+	fakeCtr2 := &fakeBaseURLContainer{endpoint: "localhost:41000"}
+	if err := req2.LifecycleHooks[0].PostStarts[0](context.Background(), fakeCtr2); err != nil {
+		t.Fatalf("PostStarts 2: %v", err)
+	}
+	if want2 := StartScript(desc.BaseURLEnv, "http://localhost:41000", []string{"/opt/floci", "--serve"}); string(fakeCtr2.copied[0].bytes) != want2 {
+		t.Fatalf("copied script 2 = %q, want %q", string(fakeCtr2.copied[0].bytes), want2)
+	}
+
+	// On inspection error, logs and leaves the container unwrapped so startup still proceeds.
+	inspectImageCommandFn = func(context.Context, string) ([]string, []string, error) {
+		return nil, nil, fmt.Errorf("inspect unavailable")
+	}
+	opts3, _ := Request{Descriptor: desc, Image: "floci/floci-test:latest", Ports: []int{4500}, DockerSocket: &off}.Options(nil, nil)
+	req3 := &testcontainers.GenericContainerRequest{
+		ContainerRequest: testcontainers.ContainerRequest{Image: "floci/floci-test:latest"},
+		Logger:           noopLogger{},
+	}
+	for _, opt := range opts3 {
+		if err := opt.Customize(req3); err != nil {
+			t.Fatalf("customize inspect failure: %v", err)
+		}
+	}
+	cfg3 := &dockercontainer.Config{Image: "mirror.local/floci/floci-test:latest"}
+	req3.ConfigModifier(cfg3)
+	if len(cfg3.Entrypoint) != 0 || len(cfg3.Cmd) != 0 {
+		t.Fatalf("expected unwrapped entrypoint/cmd on inspect failure, got entrypoint=%v cmd=%v", cfg3.Entrypoint, cfg3.Cmd)
+	}
+	fakeCtr3 := &fakeBaseURLContainer{endpoint: "localhost:42000"}
+	if err := req3.LifecycleHooks[0].PostStarts[0](context.Background(), fakeCtr3); err != nil {
+		t.Fatalf("PostStarts noop: %v", err)
+	}
+	if len(fakeCtr3.copied) != 0 {
+		t.Fatalf("expected no copied scripts when inspect failed, got %d", len(fakeCtr3.copied))
 	}
 }

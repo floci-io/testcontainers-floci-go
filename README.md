@@ -645,7 +645,7 @@ fc, err := flociaws.Run(ctx, "floci/floci:latest",
 )
 ```
 
-`*flociaws.Container` embeds `testcontainers.Container`, so `Logs`, `Exec`, `Inspect` and the cleanup helpers work on it.
+`*flociaws.Container` embeds `testcontainers.Container`, so `Logs`, `Exec`, `Inspect` and the cleanup helpers work on it. Containers started with reuse enabled (`testcontainers.WithReuseByName`) skip the automatic `FLOCI_BASE_URL` wrapper so reattached runs do not block waiting on a start script; pass `testcontainers.WithEnv` if reused containers need an explicit `FLOCI_BASE_URL`.
 
 ### Migrating from the builder API
 
