@@ -18,7 +18,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sqs v1.53.3
 	github.com/moby/moby/api v1.57.0
 	github.com/moby/moby/client v0.6.3
-	github.com/oracle/oci-go-sdk/v65 v65.132.0
+	github.com/oracle/oci-go-sdk/v65 v65.133.0
 	github.com/testcontainers/testcontainers-go v0.45.0
 )
 
