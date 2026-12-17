@@ -362,3 +362,45 @@ func TestBaseURLResetsGateBeforeEveryStart(t *testing.T) {
 		}
 	}
 }
+
+func TestBaseURLPreservesDockerEntrypointInheritance(t *testing.T) {
+	previous := inspectImageCommandFn
+	t.Cleanup(func() { inspectImageCommandFn = previous })
+	for _, test := range []struct {
+		name                  string
+		entrypoint, cmd, want []string
+		inspect               bool
+	}{
+		{"default", nil, nil, []string{"/image-entrypoint", "image-command"}, true},
+		{"cleared", []string{}, []string{"/replacement"}, []string{"/replacement"}, false},
+		{"empty sentinel", []string{""}, []string{"/replacement"}, []string{"/replacement"}, false},
+		{"cleared inherits cmd", []string{}, nil, []string{"image-command"}, true},
+		{"explicit entrypoint clears cmd", []string{"/replacement"}, nil, []string{"/replacement"}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			inspected := false
+			inspectImageCommandFn = func(context.Context, string) ([]string, []string, error) {
+				inspected = true
+				return []string{"/image-entrypoint"}, []string{"image-command"}, nil
+			}
+			d := testDescriptor
+			d.BaseURLEnv = "FLOCI_BASE_URL"
+			req := &testcontainers.GenericContainerRequest{}
+			if err := (Request{Descriptor: d}).configureBaseURL(req); err != nil {
+				t.Fatal(err)
+			}
+			cfg := &dockercontainer.Config{Image: "floci/floci-test:latest", Entrypoint: test.entrypoint, Cmd: test.cmd}
+			req.ConfigModifier(cfg)
+			if inspected != test.inspect {
+				t.Fatalf("inspected=%v, want %v", inspected, test.inspect)
+			}
+			c := &fakeBaseURLContainer{endpoint: "localhost:32000"}
+			if err := req.LifecycleHooks[0].PostStarts[0](context.Background(), c); err != nil {
+				t.Fatal(err)
+			}
+			if string(c.copied[0].bytes) != StartScript(d.BaseURLEnv, "http://localhost:32000", test.want) {
+				t.Fatalf("script=%q", c.copied[0].bytes)
+			}
+		})
+	}
+}

@@ -313,7 +313,13 @@ func (r Request) configureBaseURL(req *testcontainers.GenericContainerRequest) e
 
 		entrypoint := append([]string(nil), cfg.Entrypoint...)
 		cmd := append([]string(nil), cfg.Cmd...)
-		if len(entrypoint) == 0 && cfg.Image != "" {
+		cleared := len(entrypoint) == 1 && entrypoint[0] == ""
+		if cleared {
+			entrypoint = nil
+		}
+		inheritEntrypoint := cfg.Entrypoint == nil
+		inheritCommand := !cleared && len(entrypoint) == 0 && len(cmd) == 0
+		if (inheritEntrypoint || inheritCommand) && cfg.Image != "" {
 			parentCtx := r.Ctx
 			if parentCtx == nil {
 				parentCtx = context.Background()
@@ -330,8 +336,10 @@ func (r Request) configureBaseURL(req *testcontainers.GenericContainerRequest) e
 				logger.Printf("testcontainers-floci: skipping %s wrapper: inspecting image %q: %v", d.BaseURLEnv, cfg.Image, err)
 				return
 			}
-			entrypoint = imgEntrypoint
-			if len(cmd) == 0 {
+			if inheritEntrypoint {
+				entrypoint = imgEntrypoint
+			}
+			if inheritCommand {
 				cmd = imgCmd
 			}
 		}
