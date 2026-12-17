@@ -307,3 +307,58 @@ func TestOptions_BaseURLOptOut(t *testing.T) {
 		t.Fatalf("expected no copied scripts when inspect failed, got %d", len(fakeCtr3.copied))
 	}
 }
+
+func TestBaseURLPreservesFinalDockerEnvironment(t *testing.T) {
+	for _, name := range []string{"FLOCI_BASE_URL", "FLOCI_HOSTNAME"} {
+		t.Run(name, func(t *testing.T) {
+			desc := testDescriptor
+			desc.BaseURLEnv = "FLOCI_BASE_URL"
+			desc.HostnameEnv = "FLOCI_HOSTNAME"
+			req := &testcontainers.GenericContainerRequest{ContainerRequest: testcontainers.ContainerRequest{
+				ConfigModifier: func(cfg *dockercontainer.Config) { cfg.Env = append(cfg.Env, name+"=caller-value") },
+			}}
+			if err := (Request{Descriptor: desc}).configureBaseURL(req); err != nil {
+				t.Fatal(err)
+			}
+			cfg := &dockercontainer.Config{Entrypoint: []string{"/bin/floci"}, Cmd: []string{"--serve"}}
+			req.ConfigModifier(cfg)
+			if len(cfg.Entrypoint) != 1 || cfg.Entrypoint[0] != "/bin/floci" {
+				t.Fatalf("caller override was wrapped: %v", cfg.Entrypoint)
+			}
+			c := &fakeBaseURLContainer{endpoint: "localhost:32000"}
+			if err := req.LifecycleHooks[0].PostStarts[0](context.Background(), c); err != nil {
+				t.Fatal(err)
+			}
+			if len(c.copied) != 0 {
+				t.Fatal("wrote startup files despite caller override")
+			}
+		})
+	}
+}
+
+func TestBaseURLResetsGateBeforeEveryStart(t *testing.T) {
+	desc := testDescriptor
+	desc.BaseURLEnv = "FLOCI_BASE_URL"
+	req := &testcontainers.GenericContainerRequest{}
+	if err := (Request{Descriptor: desc}).configureBaseURL(req); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &dockercontainer.Config{Entrypoint: []string{"/bin/floci"}}
+	req.ConfigModifier(cfg)
+	c := &fakeBaseURLContainer{endpoint: "localhost:32000"}
+	for i := 0; i < 2; i++ {
+		if err := req.LifecycleHooks[0].PreStarts[0](context.Background(), c); err != nil {
+			t.Fatal(err)
+		}
+		if err := req.LifecycleHooks[0].PostStarts[0](context.Background(), c); err != nil {
+			t.Fatal(err)
+		}
+		files := c.copied[i*3:]
+		if files[0].path != startScriptReady || len(files[0].bytes) != 0 {
+			t.Fatal("gate was not reset before start")
+		}
+		if files[2].path != startScriptReady || len(files[2].bytes) == 0 {
+			t.Fatal("gate was not released after script copy")
+		}
+	}
+}

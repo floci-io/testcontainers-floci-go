@@ -2,13 +2,16 @@ package flociaws_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
+	dockercontainer "github.com/moby/moby/api/types/container"
 
 	floci "github.com/floci-io/testcontainers-floci-go/flociaws"
 	"github.com/testcontainers/testcontainers-go"
@@ -284,5 +287,50 @@ func TestRun_KeepsCallerBaseURL(t *testing.T) {
 	queueURL := createQueueAndGetURL(t, ctx, c, "custom-base-url")
 	if !strings.HasPrefix(queueURL, "http://floci.example:4566/") {
 		t.Fatalf("QueueUrl = %q, want prefix %q", queueURL, "http://floci.example:4566/")
+	}
+}
+
+func TestRun_KeepsBaseURLFromConfigModifier(t *testing.T) {
+	integration(t)
+	ctx := context.Background()
+	c, err := floci.Run(ctx, testImage, testcontainers.WithConfigModifier(func(cfg *dockercontainer.Config) {
+		cfg.Env = append(cfg.Env, "FLOCI_BASE_URL=http://final.example:4566")
+	}))
+	testcontainers.CleanupContainer(t, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := createQueueAndGetURL(t, ctx, c, "final-base-url")
+	if !strings.HasPrefix(url, "http://final.example:4566/") {
+		t.Fatalf("QueueUrl = %q", url)
+	}
+}
+
+func TestRun_RefreshesBaseURLAfterRestart(t *testing.T) {
+	integration(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := floci.Run(ctx, testImage)
+	testcontainers.CleanupContainer(t, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if i > 0 {
+			if err := c.Stop(ctx, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.Start(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		endpoint, err := c.PortEndpoint(ctx, "4566/tcp", "http")
+		if err != nil {
+			t.Fatal(err)
+		}
+		url := createQueueAndGetURL(t, ctx, c, fmt.Sprintf("restart-%d", i))
+		if !strings.HasPrefix(url, endpoint+"/") {
+			t.Fatalf("QueueUrl = %q, want %q", url, endpoint)
+		}
 	}
 }

@@ -302,6 +302,15 @@ func (r Request) configureBaseURL(req *testcontainers.GenericContainerRequest) e
 			cfg.User = user
 		}
 
+		// ConfigModifier may add overrides after req.Env has already been checked.
+		original = nil
+		for _, variable := range cfg.Env {
+			name, _, _ := strings.Cut(variable, "=")
+			if name == d.BaseURLEnv || (d.HostnameEnv != "" && name == d.HostnameEnv) {
+				return
+			}
+		}
+
 		entrypoint := append([]string(nil), cfg.Entrypoint...)
 		cmd := append([]string(nil), cfg.Cmd...)
 		if len(entrypoint) == 0 && cfg.Image != "" {
@@ -336,10 +345,20 @@ func (r Request) configureBaseURL(req *testcontainers.GenericContainerRequest) e
 
 		original = combined
 		cfg.Entrypoint = []string{"sh"}
-		cfg.Cmd = []string{"-c", "while [ ! -f " + startScriptReady + " ]; do sleep 0.1; done; exec sh " + startScriptPath}
+		cfg.Cmd = []string{"-c", "while [ ! -s " + startScriptReady + " ]; do sleep 0.1; done; exec sh " + startScriptPath}
 	}
 
 	baseURLHook := testcontainers.ContainerLifecycleHooks{
+		PreStarts: []testcontainers.ContainerHook{
+			func(ctx context.Context, c testcontainers.Container) error {
+				if len(original) == 0 {
+					return nil
+				}
+				// Docker allows copying into a stopped container. Reset the gate before
+				// every managed start, before the old script can advertise a stale port.
+				return c.CopyToContainer(ctx, []byte{}, startScriptReady, 0o644)
+			},
+		},
 		PostStarts: []testcontainers.ContainerHook{
 			func(ctx context.Context, c testcontainers.Container) error {
 				if len(original) == 0 {
@@ -352,7 +371,7 @@ func (r Request) configureBaseURL(req *testcontainers.GenericContainerRequest) e
 				if err := c.CopyToContainer(ctx, []byte(StartScript(d.BaseURLEnv, endpoint, original)), startScriptPath, 0o755); err != nil {
 					return fmt.Errorf("copying base URL start script: %w", err)
 				}
-				if err := c.CopyToContainer(ctx, []byte{}, startScriptReady, 0o644); err != nil {
+				if err := c.CopyToContainer(ctx, []byte("ready\n"), startScriptReady, 0o644); err != nil {
 					return fmt.Errorf("copying base URL ready marker: %w", err)
 				}
 				return nil
@@ -465,6 +484,16 @@ type Container struct {
 	tlsEnabled        bool
 	endpoint          string
 	resourceNamespace string
+}
+
+// RefreshEndpoint records the port Docker assigned after a managed restart.
+func (c *Container) RefreshEndpoint(ctx context.Context) error {
+	endpoint, err := c.PortEndpoint(ctx, c.descriptor.PortSpec(), "http")
+	if err != nil {
+		return err
+	}
+	c.endpoint = endpoint
+	return nil
 }
 
 // GetEndpoint returns the emulator's base URL, e.g. "http://localhost:32768".

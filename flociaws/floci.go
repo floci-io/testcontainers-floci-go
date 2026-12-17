@@ -725,6 +725,17 @@ var _ testcontainers.Container = (*Container)(nil)
 // Deprecated: use Container.
 type StartedFlociContainer = Container
 
+// Start restarts the container and refreshes the endpoint used by getters and control-plane calls.
+func (s *Container) Start(ctx context.Context) error {
+	if err := s.Container.Start(ctx); err != nil {
+		return err
+	}
+	if s.core != nil {
+		return s.core.RefreshEndpoint(ctx)
+	}
+	return nil
+}
+
 // GetEndpoint returns the base URL, e.g. "http://localhost:32768".
 func (s *Container) GetEndpoint() string {
 	if s.core == nil {
