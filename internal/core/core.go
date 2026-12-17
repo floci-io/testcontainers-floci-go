@@ -18,6 +18,7 @@ import (
 	dockercontainer "github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
 	"github.com/testcontainers/testcontainers-go"
+	tclog "github.com/testcontainers/testcontainers-go/log"
 	tcnetwork "github.com/testcontainers/testcontainers-go/network"
 	"github.com/testcontainers/testcontainers-go/wait"
 )
@@ -67,6 +68,8 @@ type Descriptor struct {
 	TLSCertNeedsTLS bool
 	LogLevelEnv     string // env var that sets the emulator's log level
 	MockSetting     string // a service's mock switch; "MOCK" when empty
+	BaseURLEnv      string // env var holding the emulator's external base URL, e.g. "FLOCI_BASE_URL"
+	HostnameEnv     string // env var overriding the advertised hostname, e.g. "FLOCI_HOSTNAME"
 	StartupTimeout  time.Duration
 	SocketServices  []SocketService
 	HostSettings    []HostSetting
@@ -155,6 +158,8 @@ type Request struct {
 	// Control is the container's control-plane state, shared by its readiness waits and its
 	// Reset and TLS certificate calls. Run sets it; Options makes a fresh one when it is nil.
 	Control *ControlPlane
+	// Ctx bounds image inspection during base URL wrapping when Options runs via Run.
+	Ctx context.Context
 }
 
 // NeedsDockerSocket reports whether the socket is mounted for the given final env.
@@ -163,6 +168,32 @@ func (r Request) NeedsDockerSocket(env map[string]string) bool {
 		return *r.DockerSocket
 	}
 	return r.Descriptor.DockerSocketRequired(env)
+}
+
+const (
+	startScriptPath  = "/tmp/testcontainers-floci-start.sh"
+	startScriptReady = startScriptPath + ".ready"
+)
+
+// StartScript builds the /bin/sh wrapper script that exports envName to baseURL and execs the
+// container's original entrypoint and command so the emulator stays PID 1.
+func StartScript(envName, baseURL string, command []string) string {
+	var b strings.Builder
+	b.WriteString("#!/bin/sh\nexport ")
+	b.WriteString(envName)
+	b.WriteByte('=')
+	b.WriteString(shellQuote(baseURL))
+	b.WriteString("\nexec")
+	for _, part := range command {
+		b.WriteByte(' ')
+		b.WriteString(shellQuote(part))
+	}
+	b.WriteByte('\n')
+	return b.String()
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
 }
 
 // Options returns the customizers for testcontainers.Run: the module defaults, then the
@@ -217,9 +248,165 @@ func (r Request) Options(network *testcontainers.DockerNetwork, customizers []te
 				hc.Binds = append(hc.Binds, DockerSocket+":"+DockerSocket)
 			}
 		}
+		if err := r.configureBaseURL(req); err != nil {
+			return err
+		}
 		return nil
 	}))
 	return opts, &finalEnv
+}
+
+// configureBaseURL wraps the container entrypoint so it waits until PostStarts writes the
+// mapped host endpoint into FLOCI_BASE_URL, unless the caller already set BaseURLEnv or
+// HostnameEnv.
+func (r Request) configureBaseURL(req *testcontainers.GenericContainerRequest) error {
+	d := r.Descriptor
+	if d.BaseURLEnv == "" {
+		return nil
+	}
+	if _, ok := req.Env[d.BaseURLEnv]; ok {
+		return nil
+	}
+	if d.HostnameEnv != "" {
+		if _, ok := req.Env[d.HostnameEnv]; ok {
+			return nil
+		}
+	}
+	// Reusable containers skip the wrapper so a subsequent run that reattaches to an
+	// existing container never blocks waiting for a start script, even though FLOCI_BASE_URL
+	// will not be injected on first creation unless set explicitly.
+	if req.Reuse {
+		return nil
+	}
+
+	hostname, workingDir, user := req.Hostname, req.WorkingDir, req.User
+	logger := req.Logger
+	if logger == nil {
+		logger = tclog.Default()
+	}
+	scheme := "http"
+	if d.TLSEnabled(req.Env) {
+		scheme = "https"
+	}
+	prevConfig := req.ConfigModifier
+	var original []string
+
+	// Run entrypoint inspection inside ConfigModifier, after testcontainers-go has applied
+	// ImageSubstitutors, resolved ImagePlatform, and pulled the image.
+	req.ConfigModifier = func(cfg *dockercontainer.Config) {
+		if prevConfig != nil {
+			prevConfig(cfg)
+		} else {
+			cfg.Hostname = hostname
+			cfg.WorkingDir = workingDir
+			cfg.User = user
+		}
+
+		// ConfigModifier may add overrides after req.Env has already been checked.
+		original = nil
+		for _, variable := range cfg.Env {
+			name, _, _ := strings.Cut(variable, "=")
+			if name == d.BaseURLEnv || (d.HostnameEnv != "" && name == d.HostnameEnv) {
+				return
+			}
+		}
+
+		entrypoint := append([]string(nil), cfg.Entrypoint...)
+		cmd := append([]string(nil), cfg.Cmd...)
+		cleared := len(entrypoint) == 1 && entrypoint[0] == ""
+		if cleared {
+			entrypoint = nil
+		}
+		inheritEntrypoint := cfg.Entrypoint == nil
+		inheritCommand := !cleared && len(entrypoint) == 0 && len(cmd) == 0
+		if (inheritEntrypoint || inheritCommand) && cfg.Image != "" {
+			parentCtx := r.Ctx
+			if parentCtx == nil {
+				parentCtx = context.Background()
+			}
+			timeout := d.StartupTimeout
+			if timeout <= 0 {
+				timeout = time.Minute
+			}
+			inspectCtx, cancel := context.WithTimeout(parentCtx, timeout)
+			imgEntrypoint, imgCmd, err := inspectImageCommandFn(inspectCtx, cfg.Image)
+			cancel()
+			if err != nil {
+				// Skip wrapping rather than aborting container startup when inspection fails.
+				logger.Printf("testcontainers-floci: skipping %s wrapper: inspecting image %q: %v", d.BaseURLEnv, cfg.Image, err)
+				return
+			}
+			if inheritEntrypoint {
+				entrypoint = imgEntrypoint
+			}
+			if inheritCommand {
+				cmd = imgCmd
+			}
+		}
+
+		combined := make([]string, 0, len(entrypoint)+len(cmd))
+		combined = append(combined, entrypoint...)
+		combined = append(combined, cmd...)
+		if len(combined) == 0 {
+			return
+		}
+
+		original = combined
+		cfg.Entrypoint = []string{"sh"}
+		cfg.Cmd = []string{"-c", "while [ ! -s " + startScriptReady + " ]; do sleep 0.1; done; exec sh " + startScriptPath}
+	}
+
+	baseURLHook := testcontainers.ContainerLifecycleHooks{
+		PreStarts: []testcontainers.ContainerHook{
+			func(ctx context.Context, c testcontainers.Container) error {
+				if len(original) == 0 {
+					return nil
+				}
+				// Docker allows copying into a stopped container. Reset the gate before
+				// every managed start, before the old script can advertise a stale port.
+				return c.CopyToContainer(ctx, []byte{}, startScriptReady, 0o644)
+			},
+		},
+		PostStarts: []testcontainers.ContainerHook{
+			func(ctx context.Context, c testcontainers.Container) error {
+				if len(original) == 0 {
+					return nil
+				}
+				endpoint, err := c.PortEndpoint(ctx, d.PortSpec(), scheme)
+				if err != nil {
+					return fmt.Errorf("getting %s endpoint for base URL: %w", d.Name, err)
+				}
+				if err := c.CopyToContainer(ctx, []byte(StartScript(d.BaseURLEnv, endpoint, original)), startScriptPath, 0o755); err != nil {
+					return fmt.Errorf("copying base URL start script: %w", err)
+				}
+				if err := c.CopyToContainer(ctx, []byte("ready\n"), startScriptReady, 0o644); err != nil {
+					return fmt.Errorf("copying base URL ready marker: %w", err)
+				}
+				return nil
+			},
+		},
+	}
+	req.LifecycleHooks = append([]testcontainers.ContainerLifecycleHooks{baseURLHook}, req.LifecycleHooks...)
+	return nil
+}
+
+var inspectImageCommandFn = inspectImageCommand
+
+func inspectImageCommand(ctx context.Context, image string) ([]string, []string, error) {
+	cli, err := testcontainers.NewDockerClientWithOpts(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer cli.Close()
+
+	img, err := cli.ImageInspect(ctx, image)
+	if err != nil {
+		return nil, nil, err
+	}
+	if img.Config == nil {
+		return nil, nil, nil
+	}
+	return img.Config.Entrypoint, img.Config.Cmd, nil
 }
 
 // setHostSettings points every unset host setting of an enabled service at the Docker host,
@@ -264,6 +451,7 @@ func dockerHost() (string, error) {
 // finalEnv is the environment the emulator actually started with.
 func Run(ctx context.Context, r Request, customizers ...testcontainers.ContainerCustomizer) (c *Container, finalEnv map[string]string, err error) {
 	d := r.Descriptor
+	r.Ctx = ctx
 	var network *testcontainers.DockerNetwork
 	if r.DedicatedNetwork {
 		network, err = tcnetwork.New(ctx)
@@ -304,6 +492,16 @@ type Container struct {
 	tlsEnabled        bool
 	endpoint          string
 	resourceNamespace string
+}
+
+// RefreshEndpoint records the port Docker assigned after a managed restart.
+func (c *Container) RefreshEndpoint(ctx context.Context) error {
+	endpoint, err := c.PortEndpoint(ctx, c.descriptor.PortSpec(), "http")
+	if err != nil {
+		return err
+	}
+	c.endpoint = endpoint
+	return nil
 }
 
 // GetEndpoint returns the emulator's base URL, e.g. "http://localhost:32768".
