@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.3.0](https://github.com/floci-io/testcontainers-floci-go/compare/v1.2.0...v1.3.0) (2026-12-18)
+
+
+### Features
+
+* call the /_floci control plane on every cloud, with a fallback for older images ([#53](https://github.com/floci-io/testcontainers-floci-go/issues/53)) ([f2ff15a](https://github.com/floci-io/testcontainers-floci-go/commit/f2ff15a8cddb847793d57e855899fd05264ec7b8))
+
+
+### Bug Fixes
+
+* **aws:** harden EMR docker runner gating and base URL wrapper ordering ([ab065b1](https://github.com/floci-io/testcontainers-floci-go/commit/ab065b1a738e81daefb3b7ec425aa9488fb7b5ff))
+* **aws:** mount Docker socket for EMR docker runner and set FLOCI_BASE_URL ([5da35a3](https://github.com/floci-io/testcontainers-floci-go/commit/5da35a3eaf0950c4b395f04466df52522218f8ae))
+* **aws:** mount Docker socket for EMR docker runner and set FLOCI_BASE_URL ([#58](https://github.com/floci-io/testcontainers-floci-go/issues/58)) ([702140e](https://github.com/floci-io/testcontainers-floci-go/commit/702140e62e4488d1c48929574320e4256ffdf0b9))
+* **aws:** preserve endpoint overrides and refresh startup state ([e5e9a9e](https://github.com/floci-io/testcontainers-floci-go/commit/e5e9a9e2490b54696428c9d66409dc85c71f4d4d))
+* **core:** honor cleared entrypoints when wrapping startup ([3287d0b](https://github.com/floci-io/testcontainers-floci-go/commit/3287d0b65c4a5b3dc6ebd5bd9ae63d6e511a6e5d))
+* **core:** resolve base URL image command in ConfigModifier ([2804379](https://github.com/floci-io/testcontainers-floci-go/commit/2804379da93a2ef8c614cbf161451ec7ef0c4b6b))
+* **core:** wait for initialization hooks during startup ([#65](https://github.com/floci-io/testcontainers-floci-go/issues/65)) ([bf32111](https://github.com/floci-io/testcontainers-floci-go/commit/bf321115fdae7c0a0c1635b48e73940e58b67068))
+
 ## [1.2.0](https://github.com/floci-io/testcontainers-floci-go/compare/v1.1.0...v1.2.0) (2026-10-15)
 
 
