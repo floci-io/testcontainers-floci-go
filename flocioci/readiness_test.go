@@ -9,6 +9,7 @@ import (
 )
 
 func TestRun_WaitsForReadyHooks(t *testing.T) {
+	integration(t)
 	ctx := context.Background()
 	script := "#!/bin/sh\nset -eu\nsleep 2\ntouch /tmp/testcontainers-ready-hook-completed\n"
 	container, err := flocioci.Run(ctx, testImage,
