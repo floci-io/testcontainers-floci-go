@@ -32,6 +32,15 @@ type stub struct {
 
 func newStub(t *testing.T, routes map[string]http.HandlerFunc) *stub {
 	t.Helper()
+	if routes == nil {
+		routes = map[string]http.HandlerFunc{}
+	}
+	for _, path := range []string{"/_floci/init", "/_floci-gcp/init", "/_floci-oci/init"} {
+		key := "GET " + path
+		if _, exists := routes[key]; !exists {
+			routes[key] = answer(200, `{"completed":{"ready":true}}`)
+		}
+	}
 	s := &stub{}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := r.Method + " " + r.URL.Path
@@ -173,10 +182,9 @@ func TestControlPlane_ContractServerGetsNoLegacyRequest(t *testing.T) {
 	for _, d := range []Descriptor{awsLike, azLike, gcpLike, ociLike} {
 		t.Run(d.Name, func(t *testing.T) {
 			s := newStub(t, map[string]http.HandlerFunc{
-				"GET /_floci/health":        answer(200, `{"status":"UP","cloud":"`+d.Name+`"}`),
-				"POST /_floci/state/reset":  answer(200, `{"status":"OK"}`),
-				"GET /_floci/tls-cert":      answer(200, pem),
-				"GET " + d.LegacyPaths.Init: answer(500, ""), // must never be asked
+				"GET /_floci/health":       answer(200, `{"status":"UP","cloud":"`+d.Name+`"}`),
+				"POST /_floci/state/reset": answer(200, `{"status":"OK"}`),
+				"GET /_floci/tls-cert":     answer(200, pem),
 			})
 			cp := NewControlPlane(d)
 			if err := waitFor(t, cp, s.URL, 5*time.Second); err != nil {
@@ -192,7 +200,7 @@ func TestControlPlane_ContractServerGetsNoLegacyRequest(t *testing.T) {
 			if cp.Legacy() {
 				t.Error("switched to legacy on a contract image")
 			}
-			want := []string{"GET /_floci/health", "POST /_floci/state/reset", "GET /_floci/tls-cert"}
+			want := []string{"GET /_floci/health", "GET /_floci/init", "POST /_floci/state/reset", "GET /_floci/tls-cert"}
 			if got := s.all(); strings.Join(got, ",") != strings.Join(want, ",") {
 				t.Errorf("requests = %v, want %v", got, want)
 			}

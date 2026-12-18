@@ -20,7 +20,7 @@ import (
 // emulator does not serve it.
 type ControlPaths struct {
 	Health  string // GET; 200 once the emulator is ready, 503 with status DOWN while it is not
-	Init    string // GET; startup hooks, completed.ready. Part of the contract, but no Go module waits on it yet
+	Init    string // GET; startup hooks, completed.ready. waited for after health succeeds
 	Reset   string // POST; wipes all state, answers any 2xx
 	TLSCert string // GET; the PEM trust anchor of the emulator's HTTPS listener
 }
@@ -60,8 +60,9 @@ type ControlPlane struct {
 	paths map[string]mode // per-path decisions, keyed by the contract path (aws, az only)
 	// cloudChecked is set once a health answer was checked against the expected cloud;
 	// cloudErr keeps a mismatch, so every later call rejects the wrong emulator too.
-	cloudChecked bool
-	cloudErr     error
+	cloudChecked      bool
+	cloudErr          error
+	readinessInitPath *string
 }
 
 // NewControlPlane returns an undecided control plane for one container of the given emulator.
@@ -256,12 +257,57 @@ func (cp *ControlPlane) probe(ctx context.Context, client *http.Client, baseURL 
 	return status == http.StatusOK, last, nil
 }
 
-// waitHealthy polls the health path on baseURL every interval until it answers 200, the context
-// ends, or alive reports the container gone.
+// probeReady checks health before requiring completed.ready on the selected init endpoint.
+func (cp *ControlPlane) probeReady(ctx context.Context, client *http.Client, baseURL string) (bool, string, error) {
+	healthy, last, err := cp.probe(ctx, client, baseURL)
+	if err != nil || !healthy {
+		return false, last, err
+	}
+	cp.mu.Lock()
+	selected := cp.readinessInitPath
+	cp.mu.Unlock()
+	path := cp.Paths().Init
+	if selected != nil {
+		path = *selected
+	}
+	if path == "" {
+		return true, last, nil
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	resp, body, err := send(probeCtx, client, http.MethodGet, baseURL+path)
+	if err != nil {
+		return false, fmt.Sprintf("GET %s: %v", path, err), nil
+	}
+	last = fmt.Sprintf("GET %s answered HTTP %d: %.500s", path, resp.StatusCode, body)
+	if resp.StatusCode == http.StatusNotFound {
+		if selected == nil && !cp.Legacy() && !cp.healthDetects() && cp.descriptor.LegacyPaths.Init != path {
+			old := cp.descriptor.LegacyPaths.Init
+			cp.mu.Lock()
+			cp.readinessInitPath = &old
+			cp.mu.Unlock()
+			return old == "", last, nil
+		}
+		return false, last, nil
+	}
+	cp.mu.Lock()
+	cp.readinessInitPath = &path
+	cp.mu.Unlock()
+	var answer struct {
+		Completed struct {
+			Ready bool `json:"ready"`
+		} `json:"completed"`
+	}
+	ready := resp.StatusCode == http.StatusOK && json.Unmarshal(body, &answer) == nil && answer.Completed.Ready
+	return ready, last, nil
+}
+
+// waitHealthy waits for healthy transport and completed startup hooks, until the context
+// ends or alive reports the container gone.
 func (cp *ControlPlane) waitHealthy(ctx context.Context, client *http.Client, baseURL string, interval time.Duration, alive func(context.Context) error) error {
 	var last string
 	for {
-		ready, answer, err := cp.probe(ctx, client, baseURL)
+		ready, answer, err := cp.probeReady(ctx, client, baseURL)
 		if err != nil {
 			return err
 		}
@@ -395,7 +441,7 @@ func (cp *ControlPlane) tlsCertificate(ctx context.Context, client *http.Client,
 }
 
 // HealthStrategy is the module's readiness wait: it polls the control plane's health path on the
-// edge port until it answers 200, detecting a pre-contract image on the way (see ControlPlane).
+// edge port and then init completed.ready, detecting pre-contract images on the way.
 // Over HTTPS it does not validate the certificate, which is self-signed by default.
 type HealthStrategy struct {
 	control      *ControlPlane
