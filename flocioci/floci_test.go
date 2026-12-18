@@ -417,8 +417,16 @@ func TestRun_TerminateRemovesSiblings(t *testing.T) {
 	container := run(t)
 	ns := container.GetResourceNamespace()
 
+	var vcn struct {
+		ID string `json:"id"`
+	}
+	call(t, http.MethodPost, container.GetEndpoint()+"/20160918/vcns", []byte(`{"displayName": "cleanup-test", "cidrBlock": "10.0.0.0/16", "compartmentId": "`+
+		container.GetTenancyID()+`"}`), &vcn)
+	if vcn.ID == "" {
+		t.Fatal("created VCN has no ID")
+	}
 	call(t, http.MethodPost, container.GetEndpoint()+"/20180222/clusters", []byte(`{"name": "cleanup-test", "compartmentId": "`+
-		container.GetTenancyID()+`", "vcnId": "ocid1.vcn.oc1.iad.cleanuptest", "kubernetesVersion": "v1.30.1"}`), nil)
+		container.GetTenancyID()+`", "vcnId": "`+vcn.ID+`", "kubernetesVersion": "v1.30.1"}`), nil)
 
 	deadline := time.Now().Add(3 * time.Minute)
 	for siblings(t, ns) == 0 {
