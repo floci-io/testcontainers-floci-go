@@ -606,8 +606,8 @@ Every cloud module talks to its emulator through the same control-plane paths, u
 
 | Purpose | Path | Used by |
 |---|---|---|
-| Readiness | `GET /_floci/health` | `Run` waits for HTTP 200; a 503 (`"status": "DOWN"`) keeps it waiting |
-| Startup hooks | `GET /_floci/init` | not used by the Go modules; `completed.ready` tells when init hooks have run |
+| Readiness | `GET /_floci/health` | `Run` first waits for HTTP 200; a 503 (`"status": "DOWN"`) keeps it waiting |
+| Startup hooks | `GET /_floci/init` | `Run` then waits for boolean `completed.ready: true`; older Azure images without init use health only |
 | State reset | `POST /_floci/state/reset` | `Reset(ctx)`; any 2xx is success |
 | TLS certificate | `GET /_floci/tls-cert` | `GetTLSCertificate(ctx)` |
 
