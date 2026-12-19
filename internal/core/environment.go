@@ -1,6 +1,10 @@
 package core
 
-import "maps"
+import (
+	"maps"
+	"sort"
+	"strings"
+)
 
 var environmentAliases = map[string]string{
 	"FLOCI_DOCKER_NETWORK":          "FLOCI_SERVICES_DOCKER_NETWORK",
@@ -37,6 +41,49 @@ func CompatibleEnvironment(env map[string]string) map[string]string {
 		}
 		if present {
 			result[canonical], result[legacy] = value, value
+		}
+	}
+	return result
+}
+
+// dockerEnvironment parses repeated keys with Docker's final-occurrence semantics.
+func dockerEnvironment(entries []string) map[string]string {
+	result := map[string]string{}
+	for _, entry := range entries {
+		key, value, _ := strings.Cut(entry, "=")
+		result[key] = value
+	}
+	return result
+}
+
+// aliasEntries rewrites only known aliases, preserving unrelated entries and their order.
+func aliasEntries(entries []string, canonical bool) []string {
+	values := CompatibleEnvironment(dockerEnvironment(entries))
+	result := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		key, _, _ := strings.Cut(entry, "=")
+		aliased := false
+		for name, legacy := range environmentAliases {
+			if key == name || key == legacy {
+				aliased = true
+				break
+			}
+		}
+		if !aliased {
+			result = append(result, entry)
+		}
+	}
+	keys := make([]string, 0, len(environmentAliases))
+	for key := range environmentAliases {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		if value, ok := values[key]; ok {
+			result = append(result, environmentAliases[key]+"="+value)
+			if canonical {
+				result = append(result, key+"="+value)
+			}
 		}
 	}
 	return result

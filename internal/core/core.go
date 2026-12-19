@@ -252,6 +252,21 @@ func (r Request) Options(network *testcontainers.DockerNetwork, customizers []te
 		if err := r.configureBaseURL(req); err != nil {
 			return err
 		}
+		previousConfig := req.ConfigModifier
+		req.ConfigModifier = func(cfg *dockercontainer.Config) {
+			// Retain the legacy defaults visible before canonical alias support. Canonical
+			// keys written by the callback are explicit even when equal to a default.
+			cfg.Env = aliasEntries(cfg.Env, false)
+			if previousConfig != nil {
+				previousConfig(cfg)
+			} else {
+				cfg.Hostname = req.Hostname
+				cfg.WorkingDir = req.WorkingDir
+				cfg.User = req.User
+			}
+			cfg.Env = aliasEntries(cfg.Env, true)
+			finalEnv = dockerEnvironment(cfg.Env)
+		}
 		return nil
 	}))
 	return opts, &finalEnv
