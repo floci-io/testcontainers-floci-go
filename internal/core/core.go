@@ -79,7 +79,7 @@ type Descriptor struct {
 func (d Descriptor) PortSpec() string { return fmt.Sprintf("%d/tcp", d.Port) }
 
 // NetworkEnv names the Docker network sibling containers join.
-func (d Descriptor) NetworkEnv() string { return d.EnvPrefix + "SERVICES_DOCKER_NETWORK" }
+func (d Descriptor) NetworkEnv() string { return d.EnvPrefix + "DOCKER_NETWORK" }
 
 // ResourceNamespaceEnv prefixes sibling container names, keeping parallel runs apart.
 func (d Descriptor) ResourceNamespaceEnv() string { return d.EnvPrefix + "DOCKER_RESOURCE_NAMESPACE" }
@@ -214,7 +214,7 @@ func (r Request) Options(network *testcontainers.DockerNetwork, customizers []te
 
 	opts := []testcontainers.ContainerCustomizer{
 		testcontainers.WithExposedPorts(exposedPorts...),
-		testcontainers.WithEnv(maps.Clone(r.Env)),
+		testcontainers.WithEnv(legacyDefaults(r.Env)),
 		testcontainers.WithWaitStrategy(d.healthWait(control, false)),
 	}
 	if network != nil {
@@ -224,6 +224,7 @@ func (r Request) Options(network *testcontainers.DockerNetwork, customizers []te
 
 	finalEnv := map[string]string{}
 	opts = append(opts, testcontainers.CustomizeRequestOption(func(req *testcontainers.GenericContainerRequest) error {
+		req.Env = CompatibleEnvironment(req.Env)
 		if err := r.setHostSettings(req); err != nil {
 			return err
 		}

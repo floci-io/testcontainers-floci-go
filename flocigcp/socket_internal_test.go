@@ -52,7 +52,7 @@ func TestDescriptor(t *testing.T) {
 		"legacy reset":  {d.LegacyPaths.Reset, "/_floci-gcp/state/reset"},
 		"legacy tls":    {d.LegacyPaths.TLSCert, "/_floci-gcp/tls-cert"},
 		"log level":     {d.LogLevelEnv, "QUARKUS_LOG_CATEGORY__IO_FLOCI_GCP__LEVEL"},
-		"network":       {d.NetworkEnv(), "FLOCI_GCP_SERVICES_DOCKER_NETWORK"},
+		"network":       {d.NetworkEnv(), "FLOCI_GCP_DOCKER_NETWORK"},
 		"namespace":     {d.ResourceNamespaceEnv(), "FLOCI_GCP_DOCKER_RESOURCE_NAMESPACE"},
 		"service env":   {d.ServiceEnv("GCS", "ENABLED"), "FLOCI_GCP_SERVICES_GCS_ENABLED"},
 		"mock setting":  {d.MockSetting, ""}, // the core's default, MOCK

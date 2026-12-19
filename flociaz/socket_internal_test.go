@@ -61,7 +61,7 @@ func TestDescriptor(t *testing.T) {
 		"legacy reset":  {d.LegacyPaths.Reset, "/_admin/reset"},
 		"legacy tls":    {d.LegacyPaths.TLSCert, "/_floci/tls-cert"},
 		"log level":     {d.LogLevelEnv, "QUARKUS_LOG_CATEGORY__IO_FLOCI_AZ__LEVEL"},
-		"network":       {d.NetworkEnv(), "FLOCI_AZ_SERVICES_DOCKER_NETWORK"},
+		"network":       {d.NetworkEnv(), "FLOCI_AZ_DOCKER_NETWORK"},
 		"namespace":     {d.ResourceNamespaceEnv(), "FLOCI_AZ_DOCKER_RESOURCE_NAMESPACE"},
 		"service env":   {d.ServiceEnv("BLOB", "ENABLED"), "FLOCI_AZ_SERVICES_BLOB_ENABLED"},
 		"mock setting":  {d.ServiceEnv("ACI", d.MockSetting), "FLOCI_AZ_SERVICES_ACI_MOCKED"},
