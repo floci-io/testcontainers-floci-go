@@ -27,3 +27,13 @@ Go request customization sees generated aliases in their legacy spellings. Canon
 are populated when the final environment is assembled, after caller options. This distinguishes
 an explicit canonical value even when it equals the generated default, without guessing
 ownership from value differences.
+
+The guard parses every inventory row. Deliberate identity exclusions are only AWS
+`ecr-base-uri` and `max-request-size`, which belong to cloud-specific configuration. Known
+duration aliases are excluded only after their conversion types are validated. A new identity
+alias or unknown conversion fails the check until the fixture/runtime mappings or documented
+exclusions are reviewed. Self-tests update the simulated source hash before mutating conversion
+rows, so they exercise conversion validation rather than only integrity checks.
+
+Dedicated-network helpers reject conflicting explicit network settings, including late writes,
+before joining an inconsistent network. Matching values and repeated selection remain valid.
