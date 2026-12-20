@@ -47,7 +47,7 @@ func TestRun_IotMQTTFinalEnvironmentPorts(t *testing.T) {
 	integration(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	c, err := floci.Run(ctx, testImage, testcontainers.WithEnv(map[string]string{"FLOCI_TLS_ENABLED": "true", "FLOCI_SERVICES_IOT_MQTT_PORT": "28183", "FLOCI_SERVICES_IOT_MQTT_TLS_PORT": "28883"}))
+	c, err := floci.Run(ctx, testImage, testcontainers.WithEnv(map[string]string{"FLOCI_TLS_ENABLED": "true", "FLOCI_SERVICES_IOT_MQTT_AUTO_START": "true", "FLOCI_SERVICES_IOT_MQTT_PORT": "28183", "FLOCI_SERVICES_IOT_MQTT_TLS_PORT": "28883"}))
 	testcontainers.CleanupContainer(t, c)
 	if err != nil {
 		t.Fatal(err)
