@@ -1151,6 +1151,10 @@ func iotPortsFromEnvironment(env map[string]string) ([]int, error) {
 				return nil, fmt.Errorf("%s: invalid TCP port %q", setting.key, raw)
 			}
 		}
+		// The emulator explicitly supports zero to disable its MQTT TLS listener.
+		if port == 0 && setting.key == "FLOCI_SERVICES_IOT_MQTT_TLS_PORT" {
+			continue
+		}
 		if port < 1 || port > 65535 {
 			return nil, fmt.Errorf("%s: TCP port %d outside 1..65535", setting.key, port)
 		}

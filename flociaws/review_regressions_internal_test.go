@@ -90,3 +90,13 @@ func TestEc2DefaultsPreserveEmulatorCapacity(t *testing.T) {
 		}
 	}
 }
+
+func TestIoTTLSZeroDisablesListener(t *testing.T) {
+	ports, err := iotPortsFromEnvironment(map[string]string{"FLOCI_TLS_ENABLED": "true", "FLOCI_SERVICES_IOT_MQTT_TLS_PORT": "0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ports) != 1 || ports[0] != 1883 {
+		t.Fatalf("disabled TLS listener exposed: %v", ports)
+	}
+}
