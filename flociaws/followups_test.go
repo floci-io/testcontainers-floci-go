@@ -2,7 +2,12 @@ package flociaws_test
 
 import (
 	"context"
+	"encoding/json"
+	"github.com/jackc/pgx/v5"
 	"net"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -81,20 +86,21 @@ func TestRun_TerminateRemovesSiblings(t *testing.T) {
 // can connect on any OS (Floci otherwise advertises a bridge address only Linux can reach).
 func TestRun_RdsEndpointIsReachable(t *testing.T) {
 	integration(t)
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
 
 	rdsCfg := floci.DefaultRdsConfig()
 	rdsCfg.ProxyBasePort = 7010
 	rdsCfg.ProxyPortCount = 3
 	rdsCfg.ExposeProxyPorts = true
-	container, err := floci.Run(ctx, testImage, floci.WithRdsConfig(rdsCfg))
+	container, err := floci.Run(ctx, testImage, floci.WithDedicatedNetwork(), floci.WithRdsConfig(rdsCfg))
 	testcontainers.CleanupContainer(t, container)
 	if err != nil {
 		t.Fatalf("starting container: %v", err)
 	}
 
 	client := rds.NewFromConfig(awsConfig(t, container))
-	_, err = client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
+	created, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
 		DBInstanceIdentifier: aws.String("endpoint-test"),
 		DBInstanceClass:      aws.String("db.t3.micro"),
 		Engine:               aws.String("postgres"),
@@ -105,6 +111,16 @@ func TestRun_RdsEndpointIsReachable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create db instance: %v", err)
 	}
+
+	resourceDeleted := false
+	t.Cleanup(func() {
+		if resourceDeleted {
+			return
+		}
+		cleanup, done := context.WithTimeout(context.Background(), 30*time.Second)
+		defer done()
+		_, _ = client.DeleteDBInstance(cleanup, &rds.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String("endpoint-test"), SkipFinalSnapshot: aws.Bool(true)})
+	})
 
 	host, err := container.Host(ctx)
 	if err != nil {
@@ -119,12 +135,55 @@ func TestRun_RdsEndpointIsReachable(t *testing.T) {
 			if got := aws.ToString(ep.Address); got != host {
 				t.Fatalf("endpoint address = %q, want the Docker host %q", got, host)
 			}
-			conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(int(aws.ToInt32(ep.Port)))), 5*time.Second)
-			if err != nil {
-				t.Fatalf("connecting to the advertised endpoint: %v", err)
+			dsn := url.URL{Scheme: "postgres", User: url.UserPassword("admin", "secret123"), Host: net.JoinHostPort(host, strconv.Itoa(int(aws.ToInt32(ep.Port)))), Path: "/postgres", RawQuery: "sslmode=disable"}
+			conn, sqlErr := pgx.Connect(ctx, dsn.String())
+			if sqlErr == nil {
+				_, sqlErr = conn.Exec(ctx, "CREATE TABLE IF NOT EXISTS behavioral_parity (value TEXT NOT NULL); TRUNCATE behavioral_parity")
+				if sqlErr == nil {
+					_, sqlErr = conn.Exec(ctx, "INSERT INTO behavioral_parity(value) VALUES ($1)", "behavioral-rds")
+				}
+				var marker string
+				if sqlErr == nil {
+					sqlErr = conn.QueryRow(ctx, "SELECT value FROM behavioral_parity LIMIT 1").Scan(&marker)
+				}
+				conn.Close(ctx)
+				if sqlErr == nil {
+					if marker != "behavioral-rds" {
+						t.Fatalf("SQL marker=%q", marker)
+					}
+					inspected, inspectErr := container.Inspect(ctx)
+					if inspectErr != nil {
+						t.Fatal(inspectErr)
+					}
+					deleted, deleteErr := client.DeleteDBInstance(ctx, &rds.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String("endpoint-test"), SkipFinalSnapshot: aws.Bool(true)})
+					if deleteErr != nil {
+						t.Fatal(deleteErr)
+					}
+					resourceDeleted = true
+					if err = container.Terminate(ctx); err != nil {
+						t.Fatal(err)
+					}
+					remaining := siblings(t, container.GetResourceNamespace())
+					if remaining != 0 {
+						t.Fatalf("remaining siblings=%d", remaining)
+					}
+					if output := os.Getenv("BEHAVIOR_RESULTS"); output != "" {
+						evidence := map[string]any{"schema": 1, "language": "go", "input_sha256": os.Getenv("BEHAVIOR_INPUT_SHA256"), "contract_sha256": os.Getenv("BEHAVIOR_CONTRACT_SHA256"), "results": []any{map[string]any{"case_id": "aws.rds.sql-lifecycle", "tier": "sdk", "status": "pass", "test_id": "github.com/floci-io/testcontainers-floci-go/flociaws/" + t.Name(), "observed": map[string]any{"query_value": marker, "created": created.DBInstance != nil && aws.ToString(created.DBInstance.DBInstanceIdentifier) == "endpoint-test", "deleted": deleted.DBInstance != nil, "siblings_after_stop": remaining, "advertised_endpoint_host_matches": aws.ToString(ep.Address) == host}, "runtime": map[string]string{"image": testImage, "image_id": inspected.Image}}}}
+						data, e := json.Marshal(evidence)
+						if e != nil {
+							t.Fatal(e)
+						}
+						if e = os.MkdirAll(filepath.Dir(output), 0755); e != nil {
+							t.Fatal(e)
+						}
+						if e = os.WriteFile(output, data, 0644); e != nil {
+							t.Fatal(e)
+						}
+					}
+					return
+				}
 			}
-			conn.Close()
-			return
+			err = sqlErr
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("db instance not available in time (last error: %v)", err)

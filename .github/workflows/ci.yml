@@ -16,6 +16,7 @@ jobs:
         run: |
           python3 scripts/check-config-contract.py --self-test
           python3 scripts/check-service-parity.py --self-test
+          python3 scripts/check-service-behavior.py self-test
 
   lint:
     name: Build & vet
@@ -34,7 +35,11 @@ jobs:
         run: go vet ./...
 
       - name: Unit tests (no Docker)
-        run: go test -short ./...
+        run: >-
+          python3 scripts/check-service-behavior.py run
+          --language go --results .behavior-results/unit.json
+          --native .behavior-results/go.json --format go
+          --execute go test -json -short -count=1 ./...
 
   test:
     name: Tests (Go ${{ matrix.go-version }} / tc ${{ matrix.tc-version }})
