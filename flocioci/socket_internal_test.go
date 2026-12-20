@@ -2,8 +2,10 @@ package flocioci
 
 import (
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -32,6 +34,7 @@ func disableSocketServices() []Option {
 	return []Option{
 		WithFunctionsConfig(FunctionsConfig{}),
 		WithOkeConfig(OkeConfig{}),
+		WithPsqlConfig(PsqlConfig{}),
 	}
 }
 
@@ -79,6 +82,15 @@ func TestDefaultEnv(t *testing.T) {
 			want["FLOCI_OCI_SERVICES_"+svc.token+"_MOCK"] = "false"
 		}
 	}
+	data, err := os.ReadFile("testdata/java-service-defaults.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	javaDefaults := map[string]string{}
+	if err := json.Unmarshal(data, &javaDefaults); err != nil {
+		t.Fatal(err)
+	}
+	maps.Copy(want, javaDefaults)
 	got := maps.Clone(env)
 	ns := got["FLOCI_OCI_DOCKER_RESOURCE_NAMESPACE"]
 	if !strings.HasPrefix(ns, "tc-") || len(ns) != len("tc-")+8 {
@@ -101,9 +113,12 @@ func TestDefaultEnv(t *testing.T) {
 
 // The service list is the one the emulator's ServicesConfig declares, with its mock switches.
 func TestServices_MatchTheEmulator(t *testing.T) {
-	want := map[string]bool{ // token -> has a mock switch
+	want := map[string]bool{
+		"ORGANIZATIONS":   false,
+		"GOVERNANCERULES": false,
+		// token -> has a mock switch
 		"IDENTITY": false, "OBJECTSTORAGE": false, "QUEUE": false, "KMS": false, "VAULT": false,
-		"STREAMING": false, "FUNCTIONS": true, "OKE": true,
+		"STREAMING": false, "FUNCTIONS": true, "OKE": true, "PSQL": true,
 	}
 	got := map[string]bool{}
 	for _, svc := range services {
@@ -133,7 +148,7 @@ func TestSocketTable_MatchesServices(t *testing.T) {
 				ss.Token, ss.Mockable, ss.MockedByDefault, svc.mockable)
 		}
 	}
-	want := []string{"FUNCTIONS", "OKE"}
+	want := []string{"FUNCTIONS", "OKE", "PSQL"}
 	if !slices.Equal(tokens, want) {
 		t.Errorf("socket services = %v, want %v", tokens, want)
 	}
@@ -184,7 +199,7 @@ func TestDockerSocket_PerService(t *testing.T) {
 // Detection reads the final environment, so settings that arrive without a typed config count:
 // a missing mock switch means the emulator's default, not mocked.
 func TestDockerSocket_FromRawEnv(t *testing.T) {
-	off := map[string]string{"FLOCI_OCI_SERVICES_FUNCTIONS_ENABLED": "false", "FLOCI_OCI_SERVICES_OKE_ENABLED": "false"}
+	off := map[string]string{"FLOCI_OCI_SERVICES_FUNCTIONS_ENABLED": "false", "FLOCI_OCI_SERVICES_OKE_ENABLED": "false", "FLOCI_OCI_SERVICES_PSQL_ENABLED": "false"}
 	tests := []struct {
 		name string
 		env  map[string]string
@@ -265,7 +280,10 @@ func TestOptions_OnePerService(t *testing.T) {
 		"IDENTITY": WithIdentityConfig(IdentityConfig{}), "OBJECTSTORAGE": WithObjectStorageConfig(ObjectStorageConfig{}),
 		"QUEUE": WithQueueConfig(QueueConfig{}), "KMS": WithKmsConfig(KmsConfig{}), "VAULT": WithVaultConfig(VaultConfig{}),
 		"STREAMING": WithStreamingConfig(StreamingConfig{}), "FUNCTIONS": WithFunctionsConfig(FunctionsConfig{}),
-		"OKE": WithOkeConfig(OkeConfig{}),
+		"OKE":             WithOkeConfig(OkeConfig{}),
+		"PSQL":            WithPsqlConfig(PsqlConfig{}),
+		"ORGANIZATIONS":   WithOrganizationsConfig(OrganizationsConfig{}),
+		"GOVERNANCERULES": WithGovernanceRulesConfig(GovernanceRulesConfig{}),
 	}
 	if len(options) != len(services) {
 		t.Fatalf("%d options for %d services", len(options), len(services))
@@ -361,7 +379,7 @@ func TestRequest_DefaultEnvIsOverridable(t *testing.T) {
 // Mocking every container-backed service through a generic env override must drop the socket,
 // and un-mocking one must bring it back.
 func TestRequest_GenericEnvMockingServicesDropsSocket(t *testing.T) {
-	env := map[string]string{"FLOCI_OCI_SERVICES_FUNCTIONS_MOCK": "true", "FLOCI_OCI_SERVICES_OKE_MOCK": "true"}
+	env := map[string]string{"FLOCI_OCI_SERVICES_FUNCTIONS_MOCK": "true", "FLOCI_OCI_SERVICES_OKE_MOCK": "true", "FLOCI_OCI_SERVICES_PSQL_MOCK": "true"}
 	if req, _ := buildRequest(t, newBuilder(), testcontainers.WithEnv(env)); mountsDockerSocket(req) {
 		t.Fatal("expected no socket once every container-backed service is mocked through testcontainers.WithEnv")
 	}

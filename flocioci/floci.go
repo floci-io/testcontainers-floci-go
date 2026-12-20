@@ -74,6 +74,7 @@ var ociDescriptor = core.Descriptor{
 	SocketServices: []core.SocketService{
 		{Token: "FUNCTIONS", Mockable: true},
 		{Token: "OKE", Mockable: true},
+		{Token: "PSQL", Mockable: true},
 	},
 }
 

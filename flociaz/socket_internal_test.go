@@ -1,7 +1,9 @@
 package flociaz
 
 import (
+	"encoding/json"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -100,6 +102,16 @@ func TestDefaultEnv(t *testing.T) {
 			want["FLOCI_AZ_SERVICES_"+svc.token+"_MOCKED"] = boolStr(svc.mockedByDefault)
 		}
 	}
+	data, err := os.ReadFile("testdata/java-service-defaults.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	javaDefaults := map[string]string{}
+	if err := json.Unmarshal(data, &javaDefaults); err != nil {
+		t.Fatal(err)
+	}
+	maps.Copy(want, javaDefaults)
+	want["FLOCI_AZ_SERVICES_COSMOS_ENGINES_DEFAULT_API"] = "nosql"
 	got := maps.Clone(env)
 	ns := got["FLOCI_AZ_DOCKER_RESOURCE_NAMESPACE"]
 	if !strings.HasPrefix(ns, "tc-") || len(ns) != len("tc-")+8 {
@@ -122,7 +134,9 @@ func TestDefaultEnv(t *testing.T) {
 
 // The service list is the one the emulator's ServicesConfig declares, with its mock defaults.
 func TestServices_MatchTheEmulator(t *testing.T) {
-	want := map[string]string{ // token -> "" (no mock switch) or the mock default
+	want := map[string]string{
+		"AUTHORIZATION": "", "DEPLOYMENTS": "", "MANAGEMENT_GROUPS": "", "RESOURCE_GRAPH": "",
+		// token -> "" (no mock switch) or the mock default
 		"ACI": "true", "ACR": "false", "AKS": "false", "APIM": "", "APP_CONFIG": "", "ARM": "", "BLOB": "",
 		"CONTAINER_APPS": "true", "COSMOS": "false", "EMAIL": "", "ENTRA": "", "EVENT_GRID": "",
 		"EVENT_HUB": "false", "FUNCTIONS": "false", "GRAPH": "", "KEY_VAULT": "", "MANAGED_IDENTITY": "",
@@ -359,7 +373,7 @@ func TestServiceConfig_EnvEmission(t *testing.T) {
 			map[string]string{"ENABLED": "true", "ACCEPT_EULA": "Y", "DATA_PLANE_PROVIDER": "managed"}},
 		{"sql provider dropped by a later config", "SQL", []Option{
 			WithSqlConfig(SqlConfig{Enabled: true, DataPlaneProvider: SqlDataPlaneExternal}), WithSqlConfig(DefaultSqlConfig())},
-			map[string]string{"ENABLED": "true", "ACCEPT_EULA": "N"}},
+			map[string]string{"ENABLED": "true", "ACCEPT_EULA": "N", "IMAGE": "mcr.microsoft.com/mssql/server:2025-latest", "SA_PASSWORD": "FlociAz_Strong123!", "STARTUP_TIMEOUT_SECONDS": "60", "DEFAULT_PORT": "0"}},
 		{"sql disabled", "SQL", []Option{WithSqlConfig(SqlConfig{AcceptEula: "Y"})}, map[string]string{"ENABLED": "false"}},
 	}
 	for _, tt := range tests {

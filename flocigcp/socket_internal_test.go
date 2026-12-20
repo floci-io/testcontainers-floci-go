@@ -1,7 +1,9 @@
 package flocigcp
 
 import (
+	"encoding/json"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -28,6 +30,7 @@ func build(opts ...Option) *builder {
 // a container that does not need the Docker socket.
 func disableSocketServices() []Option {
 	return []Option{
+		WithComputeConfig(ComputeConfig{}),
 		WithBigQueryConfig(BigQueryConfig{}),
 		WithCloudRunConfig(CloudRunConfig{}),
 		WithCloudSqlConfig(CloudSqlConfig{}),
@@ -76,6 +79,15 @@ func TestDefaultEnv(t *testing.T) {
 			want["FLOCI_GCP_SERVICES_"+svc.token+"_MOCK"] = "false"
 		}
 	}
+	data, err := os.ReadFile("testdata/java-service-defaults.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	javaDefaults := map[string]string{}
+	if err := json.Unmarshal(data, &javaDefaults); err != nil {
+		t.Fatal(err)
+	}
+	maps.Copy(want, javaDefaults)
 	got := maps.Clone(env)
 	ns := got["FLOCI_GCP_DOCKER_RESOURCE_NAMESPACE"]
 	if !strings.HasPrefix(ns, "tc-") || len(ns) != len("tc-")+8 {
@@ -98,8 +110,10 @@ func TestDefaultEnv(t *testing.T) {
 
 // The service list is the one the emulator's ServicesConfig declares, with its mock switches.
 func TestServices_MatchTheEmulator(t *testing.T) {
-	want := map[string]bool{ // token -> has a mock switch
-		"COMPUTE": false, "GCS": false, "PUBSUB": false, "FIRESTORE": false, "DATASTORE": false, "IAM": false,
+	want := map[string]bool{
+		"CLOUDBILLING": false,
+		// token -> has a mock switch
+		"COMPUTE": true, "GCS": false, "PUBSUB": false, "FIRESTORE": false, "DATASTORE": false, "IAM": false,
 		"IAMCREDENTIALS": false, "STS": false, "SECRETMANAGER": false, "LOGGING": false, "KMS": false,
 		"KAFKA": true, "CLOUDSQL": true, "CLOUDTASKS": false, "CLOUDRUN": true, "CLOUDFUNCTIONS": false,
 		"MONITORING": false, "SCHEDULER": false, "EVENTARC": false, "GKE": true, "SERVICEUSAGE": false,
@@ -128,12 +142,12 @@ func TestSocketTable_MatchesServices(t *testing.T) {
 			t.Errorf("socket service %s is not in the service list", ss.Token)
 			continue
 		}
-		if ss.Mockable != svc.mockable || ss.MockedByDefault {
+		if ss.Mockable != svc.mockable || (ss.MockedByDefault != (ss.Token == "COMPUTE")) {
 			t.Errorf("%s: socket table says mockable=%v mockedByDefault=%v, service list says mockable=%v",
 				ss.Token, ss.Mockable, ss.MockedByDefault, svc.mockable)
 		}
 	}
-	want := []string{"BIGQUERY", "CLOUDRUN", "CLOUDSQL", "GKE", "KAFKA"}
+	want := []string{"BIGQUERY", "CLOUDRUN", "CLOUDSQL", "GKE", "COMPUTE", "KAFKA"}
 	if !slices.Equal(tokens, want) {
 		t.Errorf("socket services = %v, want %v", tokens, want)
 	}
@@ -285,7 +299,7 @@ func TestServiceConfig_EnvEmission(t *testing.T) {
 			map[string]string{"ENABLED": "true", "MOCK": "false", "DUCK_URL": "http://duck:3000"}},
 		{"bigquery url dropped by a later config", "BIGQUERY", []Option{
 			WithBigQueryConfig(BigQueryConfig{Enabled: true, DuckURL: "http://duck:3000"}), WithBigQueryConfig(DefaultBigQueryConfig())},
-			map[string]string{"ENABLED": "true", "MOCK": "false"}},
+			map[string]string{"ENABLED": "true", "MOCK": "false", "UPLOAD_SESSION_IDLE_TIMEOUT_SECONDS": "604800", "UPLOAD_SESSION_SWEEP_INTERVAL_SECONDS": "3600", "DUCK_DEFAULT_IMAGE": "floci/floci-duck:latest"}},
 		{"bigquery disabled", "BIGQUERY", []Option{WithBigQueryConfig(BigQueryConfig{DuckURL: "http://duck:3000"})}, map[string]string{"ENABLED": "false"}},
 	}
 	for _, tt := range tests {
@@ -300,7 +314,8 @@ func TestServiceConfig_EnvEmission(t *testing.T) {
 // Every service has an option, and each option writes its own service's switch.
 func TestOptions_OnePerService(t *testing.T) {
 	options := map[string]Option{
-		"COMPUTE": WithComputeConfig(ComputeConfig{}), "GCS": WithGcsConfig(GcsConfig{}), "PUBSUB": WithPubSubConfig(PubSubConfig{}),
+		"CLOUDBILLING": WithCloudBillingConfig(CloudBillingConfig{}),
+		"COMPUTE":      WithComputeConfig(ComputeConfig{}), "GCS": WithGcsConfig(GcsConfig{}), "PUBSUB": WithPubSubConfig(PubSubConfig{}),
 		"FIRESTORE": WithFirestoreConfig(FirestoreConfig{}), "DATASTORE": WithDatastoreConfig(DatastoreConfig{}),
 		"IAM": WithIamConfig(IamConfig{}), "IAMCREDENTIALS": WithIamCredentialsConfig(IamCredentialsConfig{}),
 		"STS": WithStsConfig(StsConfig{}), "SECRETMANAGER": WithSecretManagerConfig(SecretManagerConfig{}),
@@ -393,8 +408,8 @@ func TestRequest_DefaultEnvIsOverridable(t *testing.T) {
 	if env["FLOCI_GCP_TLS_HTTPS_PORT"] != "0" {
 		t.Fatalf("default env missing: %v", env)
 	}
-	if mode, set := env["FLOCI_GCP_SERVICES_GKE_ENDPOINT_MODE"]; set {
-		t.Fatalf("the GKE endpoint mode should be left to the emulator, got %q", mode)
+	if mode := env["FLOCI_GCP_SERVICES_GKE_ENDPOINT_MODE"]; mode != "host" {
+		t.Fatalf("the GKE endpoint mode should match Java default host, got %q", mode)
 	}
 	_, env = buildRequest(t, newBuilder(), testcontainers.WithEnv(map[string]string{"FLOCI_GCP_TLS_HTTPS_PORT": "8443"}))
 	if env["FLOCI_GCP_TLS_HTTPS_PORT"] != "8443" {

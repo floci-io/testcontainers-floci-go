@@ -627,11 +627,33 @@ no certificate, so `GetTLSCertificate` reports it as not available.
 
 ### Docker socket
 
-Services that spawn sibling containers (Lambda, RDS, ElastiCache, ECS, EC2, EKS, ECR, MSK, OpenSearch, Athena,
-CodeBuild, Neptune, plus EMR and EMR Serverless when `RUNNER_MODE=docker`) need the host Docker socket. The module mounts it only while at least one of them is enabled and not in
-`Mock` mode (or `docker` runner mode for EMR / EMR Serverless); all services are enabled by default, so a default container gets it. Override the detection with
-`flociaws.WithDockerSocket(false)` on hosts where the socket cannot be mounted (rootless Podman with SELinux, some CI
-sandboxes), or `flociaws.WithDockerSocket(true)` to always mount it.
+The module mounts the host Docker socket while an enabled service needs a sibling container:
+
+- Lambda, ECR, ElastiCache, CodeBuild, Neptune, Redshift, CodeArtifact, SageMaker and Pipes require it while enabled.
+- Athena, AmazonMQ, Kinesis Analytics, MWAA, DocumentDB, Timestream for InfluxDB, MemoryDB, DSQL, EC2, ECS, EKS, MSK, OpenSearch and RDS require it while enabled and `Mock` is false.
+- Batch, EMR and EMR Serverless require it when `RUNNER_MODE=docker`.
+- Verified Permissions requires it when no external `CEDAR_URL` is configured.
+- AppSync requires it when no external `GRAPHQL_URL` is configured, or its JavaScript runtime is enabled without an external `JS_RUNTIME_URL`.
+
+Services are enabled by default, so a default container mounts the socket. Override detection with
+`flociaws.WithDockerSocket(false)` where the socket cannot be mounted, or `flociaws.WithDockerSocket(true)`
+to always mount it.
+
+### Configuration migration
+
+Use keyed Go struct literals or `DefaultXConfig` constructors for service configurations. Adding fields changes
+unkeyed literal arity, so old positional literals such as `BigQueryConfig{true, false, "http://duck:3000"}`
+must become `BigQueryConfig{Enabled: true, Mock: false, DuckURL: "http://duck:3000"}`. Existing field names,
+types and relative ordering are retained; appending fields does not preserve unkeyed literal compatibility.
+
+New optional scalar settings use pointers: `nil` leaves the emulator setting unspecified, while a pointer to
+zero or false supplies that explicit value. `DefaultPsqlConfig()` initializes its `BasePort`, `PortsCount` and
+`ReadyTimeoutSeconds` pointers; for example, `config := flocioci.DefaultPsqlConfig(); *config.BasePort = 18432`.
+
+`DefaultEc2Config()` leaves `AppPortsCount` and `MaxPublishedPortsPerInstance` unset. This preserves the
+emulator image's application-port capacity instead of narrowing it to Java's smaller test-container defaults
+or publishing a large range on every container. To publish an application range, set both `AppPortRangeStart`
+and `AppPortsCount`; explicit per-instance limits remain supported.
 
 ### Generic testcontainers options
 
