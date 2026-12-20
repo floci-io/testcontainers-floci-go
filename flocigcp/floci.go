@@ -58,6 +58,7 @@ var gcpDescriptor = core.Descriptor{
 		{Token: "CLOUDRUN", Mockable: true},
 		{Token: "CLOUDSQL", Mockable: true},
 		{Token: "GKE", Mockable: true},
+		{Token: "COMPUTE", Mockable: true, MockedByDefault: true},
 		{Token: "KAFKA", Mockable: true},
 	},
 }
@@ -71,6 +72,7 @@ var defaultEnv = map[string]string{
 
 // builder collects the settings of one Floci GCP container before it starts.
 type builder struct {
+	serviceFiles     map[string]map[string]string
 	image            string
 	envVars          map[string]string
 	dedicatedNetwork bool
@@ -159,6 +161,7 @@ func (c *builder) request() core.Request {
 		Image:            c.image,
 		Env:              env,
 		Ports:            []int{flociPort},
+		Files:            c.files(),
 		DockerSocket:     c.dockerSocketOverride,
 		DedicatedNetwork: c.dedicatedNetwork,
 	}

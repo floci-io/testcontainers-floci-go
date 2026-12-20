@@ -165,3 +165,23 @@ func WithTableConfig(cfg TableConfig) Option {
 func WithVmConfig(cfg VmConfig) Option {
 	return func(c *builder) { cfg.applyEnvVars(c) }
 }
+
+// WithAuthorizationConfig applies Authorization service configuration.
+func WithAuthorizationConfig(cfg AuthorizationConfig) Option {
+	return func(c *builder) { cfg.applyEnvVars(c) }
+}
+
+// WithDeploymentsConfig applies Deployments service configuration.
+func WithDeploymentsConfig(cfg DeploymentsConfig) Option {
+	return func(c *builder) { cfg.applyEnvVars(c) }
+}
+
+// WithManagementGroupsConfig applies ManagementGroups service configuration.
+func WithManagementGroupsConfig(cfg ManagementGroupsConfig) Option {
+	return func(c *builder) { cfg.applyEnvVars(c) }
+}
+
+// WithResourceGraphConfig applies ResourceGraph service configuration.
+func WithResourceGraphConfig(cfg ResourceGraphConfig) Option {
+	return func(c *builder) { cfg.applyEnvVars(c) }
+}

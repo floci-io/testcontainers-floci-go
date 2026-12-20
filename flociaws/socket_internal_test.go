@@ -29,6 +29,10 @@ func disableSocketServices(c *FlociContainer) {
 	c.WithRdsConfig(RdsConfig{})
 	// Neptune has no typed config here yet; it is switched off through its env var.
 	c.withEnv(awsDescriptor.ServiceEnv("NEPTUNE", "ENABLED"), "false")
+	// Include new services; each test enables only its target afterwards.
+	for _, svc := range awsDescriptor.SocketServices {
+		c.withEnv(awsDescriptor.ServiceEnv(svc.Token, "ENABLED"), "false")
+	}
 }
 
 func TestDockerSocket_DefaultsMountIt(t *testing.T) {
@@ -312,6 +316,8 @@ func TestDockerSocket_EmrRunnerMode(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			c := newBuilder()
 			disableSocketServices(c)
+			c.withEnv("FLOCI_SERVICES_EMR_ENABLED", "true")
+			c.withEnv("FLOCI_SERVICES_EMRSERVERLESS_ENABLED", "true")
 			req, _ := buildRequest(t, c, testcontainers.WithEnv(tt.env))
 			if got := mountsDockerSocket(req); got != tt.want {
 				t.Fatalf("mountsDockerSocket(%v) = %v, want %v", tt.env, got, tt.want)

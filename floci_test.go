@@ -1,6 +1,7 @@
 package floci_test
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/testcontainers/testcontainers-go"
@@ -29,7 +30,7 @@ func TestRootAliasesMatchFlociaws(t *testing.T) {
 	if floci.DefaultRegion != flociaws.DefaultRegion {
 		t.Fatalf("DefaultRegion = %q, want %q", floci.DefaultRegion, flociaws.DefaultRegion)
 	}
-	if got, want := floci.DefaultSqsConfig(), flociaws.DefaultSqsConfig(); got != want {
+	if got, want := floci.DefaultSqsConfig(), flociaws.DefaultSqsConfig(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("DefaultSqsConfig() = %+v, want %+v", got, want)
 	}
 }

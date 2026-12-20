@@ -78,3 +78,16 @@ func WithFunctionsConfig(cfg FunctionsConfig) Option {
 func WithOkeConfig(cfg OkeConfig) Option {
 	return func(c *builder) { cfg.applyEnvVars(c) }
 }
+
+// WithOrganizationsConfig applies Organizations service configuration.
+func WithOrganizationsConfig(cfg OrganizationsConfig) Option {
+	return func(c *builder) { cfg.applyEnvVars(c) }
+}
+
+// WithGovernanceRulesConfig applies GovernanceRules service configuration.
+func WithGovernanceRulesConfig(cfg GovernanceRulesConfig) Option {
+	return func(c *builder) { cfg.applyEnvVars(c) }
+}
+
+// WithPsqlConfig applies PostgreSQL DB system configuration.
+func WithPsqlConfig(cfg PsqlConfig) Option { return func(c *builder) { cfg.applyEnvVars(c) } }

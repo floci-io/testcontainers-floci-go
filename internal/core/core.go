@@ -153,6 +153,7 @@ type Request struct {
 	Image            string
 	Env              map[string]string
 	Ports            []int
+	Files            []testcontainers.ContainerFile
 	DockerSocket     *bool // nil: detect from the final env; otherwise forced on or off
 	DedicatedNetwork bool
 	// Control is the container's control-plane state, shared by its readiness waits and its
@@ -214,6 +215,7 @@ func (r Request) Options(network *testcontainers.DockerNetwork, customizers []te
 
 	opts := []testcontainers.ContainerCustomizer{
 		testcontainers.WithExposedPorts(exposedPorts...),
+		testcontainers.WithFiles(r.Files...),
 		testcontainers.WithEnv(legacyDefaults(r.Env)),
 		testcontainers.WithWaitStrategy(d.healthWait(control, false)),
 	}

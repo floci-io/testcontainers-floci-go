@@ -29,11 +29,23 @@ func (c AcmConfig) applyEnvVars(t *FlociContainer) {
 // ApiGatewayConfig configures the API Gateway service.
 type ApiGatewayConfig struct {
 	Enabled bool
+
+	VtlMaxLoops       *int
+	VtlMaxOutputChars *int
+	VtlTimeoutMillis  *int64
 }
 
-func DefaultApiGatewayConfig() ApiGatewayConfig { return ApiGatewayConfig{Enabled: true} }
+func DefaultApiGatewayConfig() ApiGatewayConfig {
+	return ApiGatewayConfig{Enabled: true,
+		VtlMaxLoops:       value[int](10000),
+		VtlMaxOutputChars: value[int](1048576),
+		VtlTimeoutMillis:  value[int64](5000),
+	}
+}
 
 func (c ApiGatewayConfig) applyEnvVars(t *FlociContainer) {
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_APIGATEWAY_ENABLED", boolStr(c.Enabled))
 }
 
@@ -72,42 +84,75 @@ func (c AppConfigDataConfig) applyEnvVars(t *FlociContainer) {
 
 // AthenaConfig configures the Athena service.
 type AthenaConfig struct {
-	Enabled      bool
-	Mock         bool
+	Enabled bool
+	Mock    bool
+	// DefaultImage sets the shared Duck backend image when nonempty. Empty leaves
+	// the emulator default; Athena has no independent image setting.
 	DefaultImage string
 }
 
 func DefaultAthenaConfig() AthenaConfig {
-	return AthenaConfig{Enabled: true, Mock: false, DefaultImage: "floci/floci-duck:latest"}
+	return AthenaConfig{Enabled: true, Mock: false}
 }
 
 func (c AthenaConfig) applyEnvVars(t *FlociContainer) {
 	t.withEnv("FLOCI_SERVICES_ATHENA_ENABLED", boolStr(c.Enabled))
 	t.withEnv("FLOCI_SERVICES_ATHENA_MOCK", boolStr(c.Mock))
-	t.withEnv("FLOCI_SERVICES_ATHENA_DEFAULT_IMAGE", c.DefaultImage)
+	delete(t.envVars, "FLOCI_SERVICES_DUCK_DEFAULT_IMAGE")
+	if c.Enabled && c.DefaultImage != "" {
+		t.withEnv("FLOCI_SERVICES_DUCK_DEFAULT_IMAGE", c.DefaultImage)
+	}
 }
 
 // BedrockRuntimeConfig configures the Bedrock Runtime service.
 type BedrockRuntimeConfig struct {
 	Enabled bool
+
+	Backend                     string
+	ProxyUrl                    string
+	ProxyApiKey                 string
+	ProxyDefaultModel           string
+	ProxyModelMapping           string
+	ProxyPassthrough            *bool
+	ProxyRequestTimeoutSeconds  *int
+	ProxyErrorBodyTimeoutMillis *int
 }
 
 func DefaultBedrockRuntimeConfig() BedrockRuntimeConfig {
-	return BedrockRuntimeConfig{Enabled: true}
+	return BedrockRuntimeConfig{Enabled: true,
+		Backend:                     "stub",
+		ProxyPassthrough:            value[bool](false),
+		ProxyRequestTimeoutSeconds:  value[int](60),
+		ProxyErrorBodyTimeoutMillis: value[int](1000),
+	}
 }
 
 func (c BedrockRuntimeConfig) applyEnvVars(t *FlociContainer) {
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_BEDROCK_RUNTIME_ENABLED", boolStr(c.Enabled))
 }
 
 // CloudFormationConfig configures the CloudFormation service.
 type CloudFormationConfig struct {
 	Enabled bool
+
+	DeletedStackRetentionSeconds      *int64
+	AllowStubLambdaCode               *bool
+	AllowStubUnsupportedResourceTypes *bool
 }
 
-func DefaultCloudFormationConfig() CloudFormationConfig { return CloudFormationConfig{Enabled: true} }
+func DefaultCloudFormationConfig() CloudFormationConfig {
+	return CloudFormationConfig{Enabled: true,
+		DeletedStackRetentionSeconds:      value[int64](30),
+		AllowStubLambdaCode:               value[bool](false),
+		AllowStubUnsupportedResourceTypes: value[bool](true),
+	}
+}
 
 func (c CloudFormationConfig) applyEnvVars(t *FlociContainer) {
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_CLOUDFORMATION_ENABLED", boolStr(c.Enabled))
 }
 
@@ -115,15 +160,23 @@ func (c CloudFormationConfig) applyEnvVars(t *FlociContainer) {
 type CloudWatchLogsConfig struct {
 	Enabled           bool
 	MaxEventsPerQuery int
+
+	QueryCompletionDelayMs *int64
+	MaxStoredEvents        *int
 }
 
 func DefaultCloudWatchLogsConfig() CloudWatchLogsConfig {
-	return CloudWatchLogsConfig{Enabled: true, MaxEventsPerQuery: 10000}
+	return CloudWatchLogsConfig{Enabled: true, MaxEventsPerQuery: 10000,
+		QueryCompletionDelayMs: value[int64](0),
+		MaxStoredEvents:        value[int](20000),
+	}
 }
 
 func (c CloudWatchLogsConfig) applyEnvVars(t *FlociContainer) {
-	t.withEnv("FLOCI_SERVICES_CLOUDWATCH_LOGS_ENABLED", boolStr(c.Enabled))
-	t.withEnv("FLOCI_SERVICES_CLOUDWATCH_LOGS_MAX_EVENTS_PER_QUERY", intStr(c.MaxEventsPerQuery))
+	c.applyAdditionalEnvVars(t)
+
+	t.withEnv("FLOCI_SERVICES_CLOUDWATCHLOGS_ENABLED", boolStr(c.Enabled))
+	t.withEnv("FLOCI_SERVICES_CLOUDWATCHLOGS_MAX_EVENTS_PER_QUERY", intStr(c.MaxEventsPerQuery))
 }
 
 // CloudWatchMetricsConfig configures the CloudWatch Metrics service.
@@ -136,17 +189,21 @@ func DefaultCloudWatchMetricsConfig() CloudWatchMetricsConfig {
 }
 
 func (c CloudWatchMetricsConfig) applyEnvVars(t *FlociContainer) {
-	t.withEnv("FLOCI_SERVICES_CLOUDWATCH_METRICS_ENABLED", boolStr(c.Enabled))
+	t.withEnv("FLOCI_SERVICES_CLOUDWATCHMETRICS_ENABLED", boolStr(c.Enabled))
 }
 
 // CodeBuildConfig configures the CodeBuild service.
 type CodeBuildConfig struct {
 	Enabled bool
+
+	DockerNetwork string
 }
 
 func DefaultCodeBuildConfig() CodeBuildConfig { return CodeBuildConfig{Enabled: true} }
 
 func (c CodeBuildConfig) applyEnvVars(t *FlociContainer) {
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_CODEBUILD_ENABLED", boolStr(c.Enabled))
 }
 
@@ -164,37 +221,121 @@ func (c CodeDeployConfig) applyEnvVars(t *FlociContainer) {
 // CognitoConfig configures the Cognito service.
 type CognitoConfig struct {
 	Enabled bool
+
+	EnforceTokenValidityLimits *bool
+	GoogleIssuer               string
 }
 
-func DefaultCognitoConfig() CognitoConfig { return CognitoConfig{Enabled: true} }
+func DefaultCognitoConfig() CognitoConfig {
+	return CognitoConfig{Enabled: true,
+		EnforceTokenValidityLimits: value[bool](true),
+		GoogleIssuer:               "https://accounts.google.com",
+	}
+}
 
 func (c CognitoConfig) applyEnvVars(t *FlociContainer) {
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_COGNITO_ENABLED", boolStr(c.Enabled))
 }
 
 // DynamoDbConfig configures the DynamoDB service.
 type DynamoDbConfig struct {
 	Enabled bool
+
+	VectorIndexAllocationSeconds *int
+	VectorIndexBackfillSeconds   *int
+	Backend                      string
+	LocalEndpoint                string
+	LocalConnectTimeoutSeconds   *int
+	LocalRequestTimeoutSeconds   *int
+	LatestRestorableLagSeconds   *int
 }
 
-func DefaultDynamoDbConfig() DynamoDbConfig { return DynamoDbConfig{Enabled: true} }
+func DefaultDynamoDbConfig() DynamoDbConfig {
+	return DynamoDbConfig{Enabled: true,
+		VectorIndexAllocationSeconds: value[int](4),
+		VectorIndexBackfillSeconds:   value[int](10),
+		Backend:                      "native",
+		LocalConnectTimeoutSeconds:   value[int](2),
+		LocalRequestTimeoutSeconds:   value[int](10),
+		LatestRestorableLagSeconds:   value[int](300),
+	}
+}
 
 func (c DynamoDbConfig) applyEnvVars(t *FlociContainer) {
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_DYNAMODB_ENABLED", boolStr(c.Enabled))
 }
 
 // Ec2Config configures the EC2 service.
 type Ec2Config struct {
+	AutoScaling         *Ec2AutoScalingConfig
+	AppPortsCount       *int
+	ImageCatalog        string
+	MockPublicAddresses string
+
 	Enabled  bool
 	Mock     bool
 	ImdsPort int
+
+	SshPortRangeStart               *int
+	SshPortRangeEnd                 *int
+	PublishSecurityGroupPorts       *bool
+	AppPortRangeStart               *int
+	MaxPublishedPortsPerInstance    *int
+	SocatImage                      string
+	AwsFaithfulPrivateIp            *bool
+	ContainerIpsRoutable            *bool
+	ImageCatalogFile                string
+	ReconcileContainersOnStartup    *bool
+	VolumeBlockDevices              *bool
+	VolumeHelperImage               string
+	InstanceResourceLimits          *bool
+	VpcNetworksEnabled              *bool
+	VpcNetworksFallbackPool         string
+	VpcNetworksFallbackPrefixLength *int
+	VpcNetworksReconcileOnStartup   *bool
+	VpcNetworksDriver               string
+	ManagedPrefixListCatalogPath    string
+	EnforceVcpuQuotas               *bool
+	PublicIpFromServiceNetwork      *bool
+	MockPublicAddress               string
 }
 
 func DefaultEc2Config() Ec2Config {
-	return Ec2Config{Enabled: true, Mock: false, ImdsPort: 9169}
+	return Ec2Config{AutoScaling: &Ec2AutoScalingConfig{Enabled: true}, AppPortsCount: value(10), MockPublicAddresses: "none", Enabled: true, Mock: false, ImdsPort: 9169,
+		SshPortRangeStart:               value[int](2200),
+		SshPortRangeEnd:                 value[int](2299),
+		PublishSecurityGroupPorts:       value[bool](true),
+		AppPortRangeStart:               value[int](30000),
+		MaxPublishedPortsPerInstance:    value[int](2),
+		SocatImage:                      "alpine/socat",
+		AwsFaithfulPrivateIp:            value[bool](false),
+		ReconcileContainersOnStartup:    value[bool](true),
+		VolumeBlockDevices:              value[bool](true),
+		VolumeHelperImage:               "alpine:3.21",
+		InstanceResourceLimits:          value[bool](true),
+		VpcNetworksEnabled:              value[bool](true),
+		VpcNetworksFallbackPool:         "10.240.0.0/12",
+		VpcNetworksFallbackPrefixLength: value[int](16),
+		VpcNetworksReconcileOnStartup:   value[bool](true),
+		VpcNetworksDriver:               "bridge",
+		EnforceVcpuQuotas:               value[bool](false),
+		PublicIpFromServiceNetwork:      value[bool](false),
+	}
 }
 
 func (c Ec2Config) applyEnvVars(t *FlociContainer) {
+	if c.ImageCatalog != "" && c.ImageCatalogFile == "" {
+		c.ImageCatalogFile = "/tmp/floci-ec2-image-catalog.json"
+	}
+	t.setServiceFile("EC2", c.Enabled, c.ImageCatalogFile, c.ImageCatalog)
+	c.applyNestedSettings(t)
+
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_EC2_ENABLED", boolStr(c.Enabled))
 	t.withEnv("FLOCI_SERVICES_EC2_MOCK", boolStr(c.Mock))
 	t.withEnv("FLOCI_SERVICES_EC2_IMDS_PORT", intStr(c.ImdsPort))
@@ -213,18 +354,32 @@ type EcrConfig struct {
 	// to Docker's port forwarder, and publishing hundreds by default makes
 	// container startup slow and flaky.
 	ExposeRegistryPorts bool
+
+	RegistryContainerName string
+	TlsEnabled            *bool
+	UriStyle              string
+	DockerNetwork         string
+	TlsUri                *bool
+	PreferLocalImages     *bool
 }
 
 func DefaultEcrConfig() EcrConfig {
 	return EcrConfig{
-		Enabled:           true,
-		RegistryImage:     "registry:2",
-		RegistryBasePort:  5100,
-		RegistryPortCount: 100,
+		Enabled:               true,
+		RegistryImage:         "registry:2",
+		RegistryBasePort:      5100,
+		RegistryPortCount:     100,
+		RegistryContainerName: "floci-ecr-registry",
+		TlsEnabled:            value[bool](false),
+		UriStyle:              "hostname",
+		TlsUri:                value[bool](false),
+		PreferLocalImages:     value[bool](true),
 	}
 }
 
 func (c EcrConfig) applyEnvVars(t *FlociContainer) {
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_ECR_ENABLED", boolStr(c.Enabled))
 	t.withEnv("FLOCI_SERVICES_ECR_REGISTRY_IMAGE", c.RegistryImage)
 	t.withEnv("FLOCI_SERVICES_ECR_REGISTRY_BASE_PORT", intStr(c.RegistryBasePort))
@@ -242,11 +397,45 @@ func (c EcrConfig) applyExposedPorts(t *FlociContainer) {
 type EcsConfig struct {
 	Enabled bool
 	Mock    bool
+
+	DockerNetwork                 string
+	DefaultMemoryMb               *int
+	DefaultCpuUnits               *int
+	PublishAwsvpcPortsToHost      *bool
+	HostVolumeRoots               []string
+	AllowUnsafeHostVolumes        *bool
+	ReconcileContainersOnStartup  *bool
+	ImagePullBehavior             string
+	TaskRoleCredentialsEnabled    *bool
+	TaskRoleCredentialsTtlSeconds *int64
+	TaskRoleCredentialsPort       *int
+	TaskRoleCredentialsProxyImage string
+	DynamicAwsvpcHostPorts        *bool
+	HostPortBindAddress           string
+	AllowPrivilegedContainers     *bool
 }
 
-func DefaultEcsConfig() EcsConfig { return EcsConfig{Enabled: true, Mock: false} }
+func DefaultEcsConfig() EcsConfig {
+	return EcsConfig{Enabled: true, Mock: false,
+		DefaultMemoryMb:               value[int](512),
+		DefaultCpuUnits:               value[int](256),
+		PublishAwsvpcPortsToHost:      value[bool](false),
+		AllowUnsafeHostVolumes:        value[bool](false),
+		ReconcileContainersOnStartup:  value[bool](true),
+		ImagePullBehavior:             "default",
+		TaskRoleCredentialsEnabled:    value[bool](false),
+		TaskRoleCredentialsTtlSeconds: value[int64](21600),
+		TaskRoleCredentialsPort:       value[int](51679),
+		TaskRoleCredentialsProxyImage: "floci/network-helper:local",
+		DynamicAwsvpcHostPorts:        value[bool](false),
+		HostPortBindAddress:           "127.0.0.1",
+		AllowPrivilegedContainers:     value[bool](false),
+	}
+}
 
 func (c EcsConfig) applyEnvVars(t *FlociContainer) {
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_ECS_ENABLED", boolStr(c.Enabled))
 	t.withEnv("FLOCI_SERVICES_ECS_MOCK", boolStr(c.Mock))
 }
@@ -263,20 +452,53 @@ type EksConfig struct {
 	// ExposeApiServerPorts publishes ports [ApiServerBasePort,
 	// ApiServerBasePort+ApiServerPortCount) to the host.
 	ExposeApiServerPorts bool
+
+	DockerNetwork       string
+	EndpointMode        string
+	IamAuthWebhook      *bool
+	EcrRegistryMirror   *bool
+	DisableCni          *bool
+	DefaultStorageClass *bool
+	MaxMemoryMib        *int
+	MaxVcpus            *int
+	ImageTemplate       string
+	Imds                *bool
+	ImdsPodNetwork      *bool
+	IrsaSigningKey      *bool
+	PodIdentityWebhook  *bool
+	EmbeddedDns         *bool
+	VpcRouteProgramming *bool
+	NodeInstanceType    string
+	EndpointHost        string
 }
 
 func DefaultEksConfig() EksConfig {
 	return EksConfig{
-		Enabled:            true,
-		Mock:               false,
-		Provider:           "k3s",
-		DefaultImage:       "rancher/k3s:latest",
-		ApiServerBasePort:  6500,
-		ApiServerPortCount: 100,
+		Enabled:             true,
+		Mock:                false,
+		Provider:            "k3s",
+		DefaultImage:        "rancher/k3s:latest",
+		ApiServerBasePort:   6500,
+		ApiServerPortCount:  100,
+		EndpointMode:        "host",
+		IamAuthWebhook:      value[bool](true),
+		EcrRegistryMirror:   value[bool](true),
+		DisableCni:          value[bool](false),
+		DefaultStorageClass: value[bool](false),
+		MaxMemoryMib:        value[int](0),
+		MaxVcpus:            value[int](0),
+		Imds:                value[bool](false),
+		ImdsPodNetwork:      value[bool](false),
+		IrsaSigningKey:      value[bool](true),
+		PodIdentityWebhook:  value[bool](true),
+		EmbeddedDns:         value[bool](true),
+		VpcRouteProgramming: value[bool](true),
 	}
 }
 
 func (c EksConfig) applyEnvVars(t *FlociContainer) {
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_EKS_ENABLED", boolStr(c.Enabled))
 	t.withEnv("FLOCI_SERVICES_EKS_MOCK", boolStr(c.Mock))
 	t.withEnv("FLOCI_SERVICES_EKS_PROVIDER", c.Provider)
@@ -302,18 +524,25 @@ type ElastiCacheConfig struct {
 	// ExposeProxyPorts publishes ports [ProxyBasePort,
 	// ProxyBasePort+ProxyPortCount) to the host.
 	ExposeProxyPorts bool
+
+	DefaultMemcachedImage   string
+	DockerNetwork           string
+	ClusterAnnounceHostname string
 }
 
 func DefaultElastiCacheConfig() ElastiCacheConfig {
 	return ElastiCacheConfig{
-		Enabled:        true,
-		DefaultImage:   "valkey/valkey:8",
-		ProxyBasePort:  6379,
-		ProxyPortCount: 21,
+		Enabled:               true,
+		DefaultImage:          "valkey/valkey:8",
+		ProxyBasePort:         6379,
+		ProxyPortCount:        21,
+		DefaultMemcachedImage: "memcached:1.6",
 	}
 }
 
 func (c ElastiCacheConfig) applyEnvVars(t *FlociContainer) {
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_ELASTICACHE_ENABLED", boolStr(c.Enabled))
 	t.withEnv("FLOCI_SERVICES_ELASTICACHE_DEFAULT_IMAGE", c.DefaultImage)
 	t.withEnv("FLOCI_SERVICES_ELASTICACHE_PROXY_BASE_PORT", intStr(c.ProxyBasePort))
@@ -329,13 +558,27 @@ func (c ElastiCacheConfig) applyExposedPorts(t *FlociContainer) {
 
 // ElbV2Config configures the ELBv2 service.
 type ElbV2Config struct {
+	ListenerPorts []int
+
 	Enabled bool
 	Mock    bool
+
+	BackendKeepAlive               *bool
+	BackendKeepAliveTimeoutSeconds *int
 }
 
-func DefaultElbV2Config() ElbV2Config { return ElbV2Config{Enabled: true, Mock: false} }
+func DefaultElbV2Config() ElbV2Config {
+	return ElbV2Config{Enabled: true, Mock: false,
+		BackendKeepAlive:               value[bool](true),
+		BackendKeepAliveTimeoutSeconds: value[int](60),
+	}
+}
 
 func (c ElbV2Config) applyEnvVars(t *FlociContainer) {
+	c.applyNestedSettings(t)
+
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_ELBV2_ENABLED", boolStr(c.Enabled))
 	t.withEnv("FLOCI_SERVICES_ELBV2_MOCK", boolStr(c.Mock))
 }
@@ -354,22 +597,44 @@ func (c EventBridgeConfig) applyEnvVars(t *FlociContainer) {
 // FirehoseConfig configures the Kinesis Data Firehose service.
 type FirehoseConfig struct {
 	Enabled bool
+
+	TickIntervalSeconds *int64
+	FlushRecordCount    *int
+	StagingBucket       string
 }
 
-func DefaultFirehoseConfig() FirehoseConfig { return FirehoseConfig{Enabled: true} }
+func DefaultFirehoseConfig() FirehoseConfig {
+	return FirehoseConfig{Enabled: true,
+		TickIntervalSeconds: value[int64](1),
+		FlushRecordCount:    value[int](0),
+		StagingBucket:       "floci-firehose-staging",
+	}
+}
 
 func (c FirehoseConfig) applyEnvVars(t *FlociContainer) {
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_FIREHOSE_ENABLED", boolStr(c.Enabled))
 }
 
 // GlueConfig configures the Glue service.
 type GlueConfig struct {
 	Enabled bool
+
+	JobRunDurationSeconds     *int
+	CrawlerRunDurationSeconds *int
 }
 
-func DefaultGlueConfig() GlueConfig { return GlueConfig{Enabled: true} }
+func DefaultGlueConfig() GlueConfig {
+	return GlueConfig{Enabled: true,
+		JobRunDurationSeconds:     value[int](0),
+		CrawlerRunDurationSeconds: value[int](0),
+	}
+}
 
 func (c GlueConfig) applyEnvVars(t *FlociContainer) {
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_GLUE_ENABLED", boolStr(c.Enabled))
 }
 
@@ -377,13 +642,20 @@ func (c GlueConfig) applyEnvVars(t *FlociContainer) {
 type IamConfig struct {
 	Enabled            bool
 	EnforcementEnabled bool
+
+	SeedDeployerPrincipal *bool
+	AccountAlias          string
 }
 
 func DefaultIamConfig() IamConfig {
-	return IamConfig{Enabled: true, EnforcementEnabled: false}
+	return IamConfig{Enabled: true, EnforcementEnabled: false,
+		SeedDeployerPrincipal: value[bool](false),
+	}
 }
 
 func (c IamConfig) applyEnvVars(t *FlociContainer) {
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_IAM_ENABLED", boolStr(c.Enabled))
 	t.withEnv("FLOCI_SERVICES_IAM_ENFORCEMENT_ENABLED", boolStr(c.EnforcementEnabled))
 }
@@ -391,11 +663,23 @@ func (c IamConfig) applyEnvVars(t *FlociContainer) {
 // KinesisConfig configures the Kinesis service.
 type KinesisConfig struct {
 	Enabled bool
+
+	ListShardsNextTokenTtlMillis *int64
+	CreatingDelayMillis          *int64
+	UpdatingDelayMillis          *int64
 }
 
-func DefaultKinesisConfig() KinesisConfig { return KinesisConfig{Enabled: true} }
+func DefaultKinesisConfig() KinesisConfig {
+	return KinesisConfig{Enabled: true,
+		ListShardsNextTokenTtlMillis: value[int64](300000),
+		CreatingDelayMillis:          value[int64](0),
+		UpdatingDelayMillis:          value[int64](0),
+	}
+}
 
 func (c KinesisConfig) applyEnvVars(t *FlociContainer) {
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_KINESIS_ENABLED", boolStr(c.Enabled))
 }
 
@@ -413,6 +697,10 @@ func (c KmsConfig) applyEnvVars(t *FlociContainer) {
 // LambdaConfig configures the Lambda service.
 // Set ExposeRuntimePorts=true and WithDedicatedNetwork() to invoke Lambdas from the host.
 type LambdaConfig struct {
+	HotReload      *LambdaHotReloadConfig
+	ReactiveS3Sync *LambdaReactiveS3SyncConfig
+	RuntimeImages  map[string]string
+
 	Enabled               bool
 	DefaultMemoryMb       int
 	DefaultTimeoutSeconds int
@@ -422,22 +710,63 @@ type LambdaConfig struct {
 	RuntimeApiPortCount   int
 	ExposeRuntimePorts    bool
 	DockerNetwork         string
+
+	DurableSweepEnabled           *bool
+	DurableSweepIntervalSeconds   *int64
+	PollIntervalMs                *int
+	ContainerIdleTimeoutSeconds   *int
+	RegionConcurrencyLimit        *int
+	UnreservedConcurrencyMin      *int
+	AwsConfigPath                 string
+	ExtraHosts                    []string
+	EcrBaseUri                    string
+	ContainerNamePrefix           string
+	CodeVolumePopulateConcurrency *int
+	ZipMaxEntries                 *int
+	AsyncRetryDelaySeconds        *int
+	HonourArchitectures           *bool
+	WarmPoolMaxPerFunction        *int
+	WarmPoolMaxTotal              *int
+	DockerFlags                   string
+	AcceptExternalLayerArns       *bool
+	ReconcileContainersOnStartup  *bool
+	InitTimeoutSeconds            *int
+	ContainerDrainTimeoutSeconds  *int
 }
 
 func DefaultLambdaConfig() LambdaConfig {
-	return LambdaConfig{
-		Enabled:               true,
-		DefaultMemoryMb:       128,
-		DefaultTimeoutSeconds: 3,
-		Ephemeral:             false,
-		HotReloadEnabled:      false,
-		RuntimeApiBasePort:    9200,
-		RuntimeApiPortCount:   100,
-		ExposeRuntimePorts:    false,
+	return LambdaConfig{HotReload: &LambdaHotReloadConfig{}, ReactiveS3Sync: &LambdaReactiveS3SyncConfig{Enabled: true},
+		Enabled:                      true,
+		DefaultMemoryMb:              128,
+		DefaultTimeoutSeconds:        3,
+		Ephemeral:                    false,
+		HotReloadEnabled:             false,
+		RuntimeApiBasePort:           9200,
+		RuntimeApiPortCount:          100,
+		ExposeRuntimePorts:           false,
+		DurableSweepEnabled:          value[bool](true),
+		DurableSweepIntervalSeconds:  value[int64](1),
+		PollIntervalMs:               value[int](1000),
+		ContainerIdleTimeoutSeconds:  value[int](300),
+		RegionConcurrencyLimit:       value[int](1000),
+		UnreservedConcurrencyMin:     value[int](100),
+		EcrBaseUri:                   "public.ecr.aws",
+		ZipMaxEntries:                value[int](100000),
+		AsyncRetryDelaySeconds:       value[int](60),
+		HonourArchitectures:          value[bool](false),
+		WarmPoolMaxTotal:             value[int](0),
+		AcceptExternalLayerArns:      value[bool](false),
+		ReconcileContainersOnStartup: value[bool](true),
+		InitTimeoutSeconds:           value[int](10),
+		ContainerDrainTimeoutSeconds: value[int](15),
 	}
 }
 
 func (c LambdaConfig) applyEnvVars(t *FlociContainer) {
+	c.applyNestedSettings(t)
+
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_LAMBDA_ENABLED", boolStr(c.Enabled))
 	t.withEnv("FLOCI_SERVICES_LAMBDA_DEFAULT_MEMORY_MB", intStr(c.DefaultMemoryMb))
 	t.withEnv("FLOCI_SERVICES_LAMBDA_DEFAULT_TIMEOUT_SECONDS", intStr(c.DefaultTimeoutSeconds))
@@ -459,16 +788,30 @@ func (c LambdaConfig) applyExposedPorts(t *FlociContainer) {
 
 // MskConfig configures the MSK (Managed Streaming for Kafka) service.
 type MskConfig struct {
-	Enabled      bool
-	Mock         bool
-	DefaultImage string
+	KafkaHostPortsCount *int
+	Enabled             bool
+	Mock                bool
+	DefaultImage        string
+
+	KafkaHostPortBase             *int
+	BootstrapHostname             string
+	ScramReconciliationIntervalMs *int64
 }
 
 func DefaultMskConfig() MskConfig {
-	return MskConfig{Enabled: true, Mock: false, DefaultImage: "redpandadata/redpanda:latest"}
+	return MskConfig{KafkaHostPortsCount: value(10), Enabled: true, Mock: false, DefaultImage: "redpandadata/redpanda:latest",
+		KafkaHostPortBase:             value[int](9300),
+		ScramReconciliationIntervalMs: value[int64](5000),
+	}
 }
 
 func (c MskConfig) applyEnvVars(t *FlociContainer) {
+	delete(t.envVars, "FLOCI_SERVICES_MSK_KAFKA_HOST_PORT_MAX")
+	if v := maxPort(c.KafkaHostPortBase, c.KafkaHostPortsCount); c.Enabled && v != "" {
+		t.withEnv("FLOCI_SERVICES_MSK_KAFKA_HOST_PORT_MAX", v)
+	}
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_MSK_ENABLED", boolStr(c.Enabled))
 	t.withEnv("FLOCI_SERVICES_MSK_MOCK", boolStr(c.Mock))
 	t.withEnv("FLOCI_SERVICES_MSK_DEFAULT_IMAGE", c.DefaultImage)
@@ -485,6 +828,9 @@ type OpenSearchConfig struct {
 	// ExposeProxyPorts publishes ports [ProxyBasePort,
 	// ProxyBasePort+ProxyPortCount) to the host.
 	ExposeProxyPorts bool
+
+	DataVolume    string
+	DockerNetwork string
 }
 
 func DefaultOpenSearchConfig() OpenSearchConfig {
@@ -498,6 +844,8 @@ func DefaultOpenSearchConfig() OpenSearchConfig {
 }
 
 func (c OpenSearchConfig) applyEnvVars(t *FlociContainer) {
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_OPENSEARCH_ENABLED", boolStr(c.Enabled))
 	t.withEnv("FLOCI_SERVICES_OPENSEARCH_MOCK", boolStr(c.Mock))
 	t.withEnv("FLOCI_SERVICES_OPENSEARCH_DEFAULT_IMAGE", c.DefaultImage)
@@ -514,12 +862,27 @@ func (c OpenSearchConfig) applyExposedPorts(t *FlociContainer) {
 
 // PipesConfig configures the Pipes service.
 type PipesConfig struct {
-	Enabled bool
+	KafkaRestBridgeHostPortsCount *int
+	Enabled                       bool
+
+	KafkaRestBridgeDefaultImage string
+	KafkaRestBridgeHostPortBase *int
 }
 
-func DefaultPipesConfig() PipesConfig { return PipesConfig{Enabled: true} }
+func DefaultPipesConfig() PipesConfig {
+	return PipesConfig{KafkaRestBridgeHostPortsCount: value(10), Enabled: true,
+		KafkaRestBridgeDefaultImage: "ghcr.io/aiven-open/karapace:latest",
+		KafkaRestBridgeHostPortBase: value[int](9500),
+	}
+}
 
 func (c PipesConfig) applyEnvVars(t *FlociContainer) {
+	delete(t.envVars, "FLOCI_SERVICES_PIPES_KAFKA_REST_BRIDGE_HOST_PORT_MAX")
+	if v := maxPort(c.KafkaRestBridgeHostPortBase, c.KafkaRestBridgeHostPortsCount); c.Enabled && v != "" {
+		t.withEnv("FLOCI_SERVICES_PIPES_KAFKA_REST_BRIDGE_HOST_PORT_MAX", v)
+	}
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_PIPES_ENABLED", boolStr(c.Enabled))
 }
 
@@ -538,20 +901,42 @@ type RdsConfig struct {
 	// EndpointHost is the hostname Floci advertises in RDS endpoints. Empty means the Docker
 	// host, so clients on the host can connect (Floci then advertises the published port).
 	EndpointHost string
+
+	Mock                             *bool
+	DockerNetwork                    string
+	DefaultSqlServerImage            string
+	IamTokenEndpointBinding          *bool
+	ProxyHandshakeTimeoutMillis      *int
+	ProxyBackendConnectTimeoutMillis *int
+	ProxyMaxConnections              *int
+	AuroraAutoPauseEnabled           *bool
+	AuroraResumeDelayMillis          *int
+	ExportStagingBucket              string
 }
 
 func DefaultRdsConfig() RdsConfig {
 	return RdsConfig{
-		Enabled:              true,
-		ProxyBasePort:        7001,
-		ProxyPortCount:       99,
-		DefaultPostgresImage: "postgres:16-alpine",
-		DefaultMysqlImage:    "mysql:8.0",
-		DefaultMariadbImage:  "mariadb:11",
+		Enabled:                          true,
+		ProxyBasePort:                    7001,
+		ProxyPortCount:                   99,
+		DefaultPostgresImage:             "postgres:16-alpine",
+		DefaultMysqlImage:                "mysql:8.0",
+		DefaultMariadbImage:              "mariadb:11",
+		Mock:                             value[bool](false),
+		DefaultSqlServerImage:            "mcr.microsoft.com/mssql/server:2022-latest",
+		IamTokenEndpointBinding:          value[bool](true),
+		ProxyHandshakeTimeoutMillis:      value[int](10000),
+		ProxyBackendConnectTimeoutMillis: value[int](5000),
+		ProxyMaxConnections:              value[int](100),
+		AuroraAutoPauseEnabled:           value[bool](true),
+		AuroraResumeDelayMillis:          value[int](0),
+		ExportStagingBucket:              "floci-rds-export-staging",
 	}
 }
 
 func (c RdsConfig) applyEnvVars(t *FlociContainer) {
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_RDS_ENABLED", boolStr(c.Enabled))
 	t.withEnv("FLOCI_SERVICES_RDS_PROXY_BASE_PORT", intStr(c.ProxyBasePort))
 	t.withEnv("FLOCI_SERVICES_RDS_DEFAULT_POSTGRES_IMAGE", c.DefaultPostgresImage)
@@ -583,20 +968,34 @@ func DefaultResourceGroupsTaggingConfig() ResourceGroupsTaggingConfig {
 }
 
 func (c ResourceGroupsTaggingConfig) applyEnvVars(t *FlociContainer) {
-	t.withEnv("FLOCI_SERVICES_RESOURCEGROUPSTAGGING_ENABLED", boolStr(c.Enabled))
+	t.withEnv("FLOCI_SERVICES_TAGGING_ENABLED", boolStr(c.Enabled))
 }
 
 // S3Config configures the S3 service.
 type S3Config struct {
 	Enabled                     bool
 	DefaultPresignExpirySeconds int
+
+	EnforceAuth                   *bool
+	GlobalBucketNamespace         *bool
+	LifecycleSweepEnabled         *bool
+	LifecycleSweepIntervalSeconds *int64
+	RestoreCompletionDelaySeconds *int64
 }
 
 func DefaultS3Config() S3Config {
-	return S3Config{Enabled: true, DefaultPresignExpirySeconds: 3600}
+	return S3Config{Enabled: true, DefaultPresignExpirySeconds: 3600,
+		EnforceAuth:                   value[bool](false),
+		GlobalBucketNamespace:         value[bool](false),
+		LifecycleSweepEnabled:         value[bool](true),
+		LifecycleSweepIntervalSeconds: value[int64](60),
+		RestoreCompletionDelaySeconds: value[int64](0),
+	}
 }
 
 func (c S3Config) applyEnvVars(t *FlociContainer) {
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_S3_ENABLED", boolStr(c.Enabled))
 	t.withEnv("FLOCI_SERVICES_S3_DEFAULT_PRESIGN_EXPIRY_SECONDS", intStr(c.DefaultPresignExpirySeconds))
 }
@@ -604,11 +1003,21 @@ func (c S3Config) applyEnvVars(t *FlociContainer) {
 // SchedulerConfig configures the Scheduler service.
 type SchedulerConfig struct {
 	Enabled bool
+
+	InvocationEnabled   *bool
+	TickIntervalSeconds *int64
 }
 
-func DefaultSchedulerConfig() SchedulerConfig { return SchedulerConfig{Enabled: true} }
+func DefaultSchedulerConfig() SchedulerConfig {
+	return SchedulerConfig{Enabled: true,
+		InvocationEnabled:   value[bool](true),
+		TickIntervalSeconds: value[int64](10),
+	}
+}
 
 func (c SchedulerConfig) applyEnvVars(t *FlociContainer) {
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_SCHEDULER_ENABLED", boolStr(c.Enabled))
 }
 
@@ -616,29 +1025,51 @@ func (c SchedulerConfig) applyEnvVars(t *FlociContainer) {
 type SecretsManagerConfig struct {
 	Enabled                   bool
 	DefaultRecoveryWindowDays int
+
+	ScheduledRotationEnabled *bool
+	RotationTickSeconds      *int64
 }
 
 func DefaultSecretsManagerConfig() SecretsManagerConfig {
-	return SecretsManagerConfig{Enabled: true, DefaultRecoveryWindowDays: 30}
+	return SecretsManagerConfig{Enabled: true, DefaultRecoveryWindowDays: 30,
+		ScheduledRotationEnabled: value[bool](true),
+		RotationTickSeconds:      value[int64](60),
+	}
 }
 
 func (c SecretsManagerConfig) applyEnvVars(t *FlociContainer) {
-	t.withEnv("FLOCI_SERVICES_SECRETS_MANAGER_ENABLED", boolStr(c.Enabled))
-	t.withEnv("FLOCI_SERVICES_SECRETS_MANAGER_DEFAULT_RECOVERY_WINDOW_DAYS", intStr(c.DefaultRecoveryWindowDays))
+	c.applyAdditionalEnvVars(t)
+
+	t.withEnv("FLOCI_SERVICES_SECRETSMANAGER_ENABLED", boolStr(c.Enabled))
+	t.withEnv("FLOCI_SERVICES_SECRETSMANAGER_DEFAULT_RECOVERY_WINDOW_DAYS", intStr(c.DefaultRecoveryWindowDays))
 }
 
 // SesConfig configures the SES service.
 type SesConfig struct {
 	Enabled bool
+
+	SmtpHost     string
+	SmtpPort     *int
+	SmtpUser     string
+	SmtpPass     string
+	SmtpStarttls string
 }
 
-func DefaultSesConfig() SesConfig { return SesConfig{Enabled: true} }
+func DefaultSesConfig() SesConfig {
+	return SesConfig{Enabled: true,
+		SmtpPort:     value[int](25),
+		SmtpStarttls: "DISABLED",
+	}
+}
 
 func (c SesConfig) applyEnvVars(t *FlociContainer) {
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_SES_ENABLED", boolStr(c.Enabled))
 }
 
-// SesV2Config configures the SES V2 service.
+// SesV2Config configures SES V2 through the shared SES service switch.
+// SES and SES V2 share one emulator service; the last applied configuration wins.
 type SesV2Config struct {
 	Enabled bool
 }
@@ -646,7 +1077,7 @@ type SesV2Config struct {
 func DefaultSesV2Config() SesV2Config { return SesV2Config{Enabled: true} }
 
 func (c SesV2Config) applyEnvVars(t *FlociContainer) {
-	t.withEnv("FLOCI_SERVICES_SES_V2_ENABLED", boolStr(c.Enabled))
+	t.withEnv("FLOCI_SERVICES_SES_ENABLED", boolStr(c.Enabled))
 }
 
 // SnsConfig configures the SNS service.
@@ -662,16 +1093,30 @@ func (c SnsConfig) applyEnvVars(t *FlociContainer) {
 
 // SqsConfig configures the SQS service.
 type SqsConfig struct {
+	EndpointStrategy string
+
 	Enabled                  bool
 	DefaultVisibilityTimeout int
 	MaxMessageSize           int
+
+	ClearFifoDeduplicationCacheOnPurge *bool
+	ReceiptHandleSecret                string
+	CloudwatchMetricsEnabled           *bool
 }
 
 func DefaultSqsConfig() SqsConfig {
-	return SqsConfig{Enabled: true, DefaultVisibilityTimeout: 30, MaxMessageSize: 262144}
+	return SqsConfig{EndpointStrategy: "floci", Enabled: true, DefaultVisibilityTimeout: 30, MaxMessageSize: 1048576,
+		ClearFifoDeduplicationCacheOnPurge: value[bool](true),
+		ReceiptHandleSecret:                "local-emulator-secret",
+		CloudwatchMetricsEnabled:           value[bool](true),
+	}
 }
 
 func (c SqsConfig) applyEnvVars(t *FlociContainer) {
+	c.applyNestedSettings(t)
+
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_SQS_ENABLED", boolStr(c.Enabled))
 	t.withEnv("FLOCI_SERVICES_SQS_DEFAULT_VISIBILITY_TIMEOUT", intStr(c.DefaultVisibilityTimeout))
 	t.withEnv("FLOCI_SERVICES_SQS_MAX_MESSAGE_SIZE", intStr(c.MaxMessageSize))
@@ -694,11 +1139,30 @@ func (c SsmConfig) applyEnvVars(t *FlociContainer) {
 
 // StepFunctionsConfig configures the Step Functions service.
 type StepFunctionsConfig struct {
+	MockConfig string
+
 	Enabled bool
+
+	AllowPlaintextHttp *bool
+	MockConfigFile     string
+	MaxWaitSeconds     *int
 }
 
-func DefaultStepFunctionsConfig() StepFunctionsConfig { return StepFunctionsConfig{Enabled: true} }
+func DefaultStepFunctionsConfig() StepFunctionsConfig {
+	return StepFunctionsConfig{Enabled: true,
+		AllowPlaintextHttp: value[bool](true),
+		MaxWaitSeconds:     value[int](30),
+	}
+}
 
 func (c StepFunctionsConfig) applyEnvVars(t *FlociContainer) {
+	if c.MockConfig != "" && c.MockConfigFile == "" {
+		c.MockConfigFile = "/tmp/floci-stepfunctions-mocks.json"
+	}
+	t.setServiceFile("STEPFUNCTIONS", c.Enabled, c.MockConfigFile, c.MockConfig)
+	c.applyNestedSettings(t)
+
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_STEPFUNCTIONS_ENABLED", boolStr(c.Enabled))
 }

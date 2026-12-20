@@ -142,3 +142,8 @@ func WithFirebaseAuthConfig(cfg FirebaseAuthConfig) Option {
 func WithBigQueryConfig(cfg BigQueryConfig) Option {
 	return func(c *builder) { cfg.applyEnvVars(c) }
 }
+
+// WithCloudBillingConfig applies CloudBilling service configuration.
+func WithCloudBillingConfig(cfg CloudBillingConfig) Option {
+	return func(c *builder) { cfg.applyEnvVars(c) }
+}

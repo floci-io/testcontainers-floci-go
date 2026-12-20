@@ -62,6 +62,9 @@ var awsDescriptor = core.Descriptor{
 	HostSettings: []core.HostSetting{{Token: "RDS", Setting: "ENDPOINT_HOST"}},
 	// Services that spawn sibling containers, mirroring requiresDockerSocket() in the Java module.
 	SocketServices: []core.SocketService{
+		{Token: "BATCH", Needs: needsDockerRunner}, {Token: "AMAZONMQ", Mockable: true}, {Token: "KINESIS_ANALYTICS", Mockable: true}, {Token: "MWAA", Mockable: true}, {Token: "REDSHIFT"}, {Token: "DOCDB", Mockable: true}, {Token: "TIMESTREAM_INFLUXDB", Mockable: true}, {Token: "VERIFIEDPERMISSIONS", Needs: func(setting func(string) string) bool { return setting("CEDAR_URL") == "" }}, {Token: "MEMORYDB", Mockable: true}, {Token: "CODEARTIFACT"}, {Token: "SAGEMAKER"}, {Token: "DSQL", Mockable: true}, {Token: "APPSYNC", Needs: func(setting func(string) string) bool {
+			return setting("GRAPHQL_URL") == "" || (!strings.EqualFold(setting("JS_RUNTIME_ENABLED"), "false") && setting("JS_RUNTIME_URL") == "")
+		}},
 		{Token: "ATHENA", Mockable: true},
 		{Token: "CODEBUILD"},
 		{Token: "EC2", Mockable: true},
@@ -75,7 +78,8 @@ var awsDescriptor = core.Descriptor{
 		{Token: "MSK", Mockable: true},
 		{Token: "NEPTUNE"},
 		{Token: "OPENSEARCH", Mockable: true},
-		{Token: "RDS"},
+		{Token: "PIPES"},
+		{Token: "RDS", Mockable: true},
 	},
 }
 
@@ -85,6 +89,103 @@ func needsDockerRunner(setting func(name string) string) bool {
 
 // FlociContainer is a builder for a Floci testcontainer.
 type FlociContainer struct {
+	serviceFiles                 map[string]map[string]string
+	batchConfig                  BatchConfig
+	cloudFrontConfig             CloudFrontConfig
+	amazonMqConfig               AmazonMqConfig
+	kinesisAnalyticsConfig       KinesisAnalyticsConfig
+	redshiftServerlessConfig     RedshiftServerlessConfig
+	serviceQuotasConfig          ServiceQuotasConfig
+	mwaaConfig                   MwaaConfig
+	redshiftConfig               RedshiftConfig
+	redshiftDataConfig           RedshiftDataConfig
+	bedrockAgentCoreConfig       BedrockAgentCoreConfig
+	documentDbConfig             DocumentDbConfig
+	timestreamInfluxDbConfig     TimestreamInfluxDbConfig
+	pricingConfig                PricingConfig
+	verifiedPermissionsConfig    VerifiedPermissionsConfig
+	codePipelineConfig           CodePipelineConfig
+	emrServerlessConfig          EmrServerlessConfig
+	costExplorerConfig           CostExplorerConfig
+	curConfig                    CurConfig
+	cloudTrailConfig             CloudTrailConfig
+	organizationsConfig          OrganizationsConfig
+	identityStoreConfig          IdentityStoreConfig
+	controlTowerConfig           ControlTowerConfig
+	memoryDbConfig               MemoryDbConfig
+	swfConfig                    SwfConfig
+	codeArtifactConfig           CodeArtifactConfig
+	neptuneConfig                NeptuneConfig
+	sageMakerConfig              SageMakerConfig
+	signerConfig                 SignerConfig
+	rdsDataConfig                RdsDataConfig
+	emrConfig                    EmrConfig
+	bcmDataExportsConfig         BcmDataExportsConfig
+	quickSightConfig             QuickSightConfig
+	cloudMapConfig               CloudMapConfig
+	cloudControlConfig           CloudControlConfig
+	dsqlConfig                   DsqlConfig
+	elbConfig                    ElbConfig
+	iotConfig                    IotConfig
+	ssoOidcConfig                SsoOidcConfig
+	backupConfig                 BackupConfig
+	appSyncConfig                AppSyncConfig
+	route53Config                Route53Config
+	applicationAutoScalingConfig ApplicationAutoScalingConfig
+
+	accessAnalyzerConfig          AccessAnalyzerConfig
+	accountConfig                 AccountConfig
+	appIntegrationsConfig         AppIntegrationsConfig
+	apsConfig                     ApsConfig
+	bcmPricingCalculatorConfig    BcmPricingCalculatorConfig
+	bedrockAgentCoreControlConfig BedrockAgentCoreControlConfig
+	bedrockConfig                 BedrockConfig
+	budgetsConfig                 BudgetsConfig
+	cloudHsmV2Config              CloudHsmV2Config
+	codeGuruReviewerConfig        CodeGuruReviewerConfig
+	cognitoIdentityConfig         CognitoIdentityConfig
+	comprehendConfig              ComprehendConfig
+	configServiceConfig           ConfigServiceConfig
+	connectConfig                 ConnectConfig
+	controlCatalogConfig          ControlCatalogConfig
+	dataSyncConfig                DataSyncConfig
+	detectiveConfig               DetectiveConfig
+	dlmConfig                     DlmConfig
+	dmsConfig                     DmsConfig
+	ec2InstanceConnectConfig      Ec2InstanceConnectConfig
+	efsConfig                     EfsConfig
+	elasticBeanstalkConfig        ElasticBeanstalkConfig
+	eventBridgeV2Config           EventBridgeV2Config
+	fisConfig                     FisConfig
+	globalAcceleratorConfig       GlobalAcceleratorConfig
+	guardDutyConfig               GuardDutyConfig
+	inspector2Config              Inspector2Config
+	iotDataConfig                 IotDataConfig
+	lakeFormationConfig           LakeFormationConfig
+	lightsailConfig               LightsailConfig
+	macie2Config                  Macie2Config
+	marketplaceConfig             MarketplaceConfig
+	networkFirewallConfig         NetworkFirewallConfig
+	oamConfig                     OamConfig
+	paymentCryptographyConfig     PaymentCryptographyConfig
+	ramConfig                     RamConfig
+	rekognitionConfig             RekognitionConfig
+	resourceExplorer2Config       ResourceExplorer2Config
+	resourceGroupsConfig          ResourceGroupsConfig
+	route53ResolverConfig         Route53ResolverConfig
+	rumConfig                     RumConfig
+	s3TablesConfig                S3TablesConfig
+	s3VectorsConfig               S3VectorsConfig
+	securityHubConfig             SecurityHubConfig
+	serviceCatalogConfig          ServiceCatalogConfig
+	ssoAdminConfig                SsoAdminConfig
+	textractConfig                TextractConfig
+	transcribeConfig              TranscribeConfig
+	transferFamilyConfig          TransferFamilyConfig
+	translateConfig               TranslateConfig
+	wafV2Config                   WafV2Config
+	xrayConfig                    XrayConfig
+
 	image            string
 	envVars          map[string]string
 	ports            map[int]struct{}
@@ -148,6 +249,102 @@ func NewFlociContainer() *FlociContainer {
 
 func newBuilder() *FlociContainer {
 	c := &FlociContainer{
+		batchConfig:                  DefaultBatchConfig(),
+		cloudFrontConfig:             DefaultCloudFrontConfig(),
+		amazonMqConfig:               DefaultAmazonMqConfig(),
+		kinesisAnalyticsConfig:       DefaultKinesisAnalyticsConfig(),
+		redshiftServerlessConfig:     DefaultRedshiftServerlessConfig(),
+		serviceQuotasConfig:          DefaultServiceQuotasConfig(),
+		mwaaConfig:                   DefaultMwaaConfig(),
+		redshiftConfig:               DefaultRedshiftConfig(),
+		redshiftDataConfig:           DefaultRedshiftDataConfig(),
+		bedrockAgentCoreConfig:       DefaultBedrockAgentCoreConfig(),
+		documentDbConfig:             DefaultDocumentDbConfig(),
+		timestreamInfluxDbConfig:     DefaultTimestreamInfluxDbConfig(),
+		pricingConfig:                DefaultPricingConfig(),
+		verifiedPermissionsConfig:    DefaultVerifiedPermissionsConfig(),
+		codePipelineConfig:           DefaultCodePipelineConfig(),
+		emrServerlessConfig:          DefaultEmrServerlessConfig(),
+		costExplorerConfig:           DefaultCostExplorerConfig(),
+		curConfig:                    DefaultCurConfig(),
+		cloudTrailConfig:             DefaultCloudTrailConfig(),
+		organizationsConfig:          DefaultOrganizationsConfig(),
+		identityStoreConfig:          DefaultIdentityStoreConfig(),
+		controlTowerConfig:           DefaultControlTowerConfig(),
+		memoryDbConfig:               DefaultMemoryDbConfig(),
+		swfConfig:                    DefaultSwfConfig(),
+		codeArtifactConfig:           DefaultCodeArtifactConfig(),
+		neptuneConfig:                DefaultNeptuneConfig(),
+		sageMakerConfig:              DefaultSageMakerConfig(),
+		signerConfig:                 DefaultSignerConfig(),
+		rdsDataConfig:                DefaultRdsDataConfig(),
+		emrConfig:                    DefaultEmrConfig(),
+		bcmDataExportsConfig:         DefaultBcmDataExportsConfig(),
+		quickSightConfig:             DefaultQuickSightConfig(),
+		cloudMapConfig:               DefaultCloudMapConfig(),
+		cloudControlConfig:           DefaultCloudControlConfig(),
+		dsqlConfig:                   DefaultDsqlConfig(),
+		elbConfig:                    DefaultElbConfig(),
+		iotConfig:                    DefaultIotConfig(),
+		ssoOidcConfig:                DefaultSsoOidcConfig(),
+		backupConfig:                 DefaultBackupConfig(),
+		appSyncConfig:                DefaultAppSyncConfig(),
+		route53Config:                DefaultRoute53Config(),
+		applicationAutoScalingConfig: DefaultApplicationAutoScalingConfig(),
+
+		accessAnalyzerConfig:          DefaultAccessAnalyzerConfig(),
+		accountConfig:                 DefaultAccountConfig(),
+		appIntegrationsConfig:         DefaultAppIntegrationsConfig(),
+		apsConfig:                     DefaultApsConfig(),
+		bcmPricingCalculatorConfig:    DefaultBcmPricingCalculatorConfig(),
+		bedrockAgentCoreControlConfig: DefaultBedrockAgentCoreControlConfig(),
+		bedrockConfig:                 DefaultBedrockConfig(),
+		budgetsConfig:                 DefaultBudgetsConfig(),
+		cloudHsmV2Config:              DefaultCloudHsmV2Config(),
+		codeGuruReviewerConfig:        DefaultCodeGuruReviewerConfig(),
+		cognitoIdentityConfig:         DefaultCognitoIdentityConfig(),
+		comprehendConfig:              DefaultComprehendConfig(),
+		configServiceConfig:           DefaultConfigServiceConfig(),
+		connectConfig:                 DefaultConnectConfig(),
+		controlCatalogConfig:          DefaultControlCatalogConfig(),
+		dataSyncConfig:                DefaultDataSyncConfig(),
+		detectiveConfig:               DefaultDetectiveConfig(),
+		dlmConfig:                     DefaultDlmConfig(),
+		dmsConfig:                     DefaultDmsConfig(),
+		ec2InstanceConnectConfig:      DefaultEc2InstanceConnectConfig(),
+		efsConfig:                     DefaultEfsConfig(),
+		elasticBeanstalkConfig:        DefaultElasticBeanstalkConfig(),
+		eventBridgeV2Config:           DefaultEventBridgeV2Config(),
+		fisConfig:                     DefaultFisConfig(),
+		globalAcceleratorConfig:       DefaultGlobalAcceleratorConfig(),
+		guardDutyConfig:               DefaultGuardDutyConfig(),
+		inspector2Config:              DefaultInspector2Config(),
+		iotDataConfig:                 DefaultIotDataConfig(),
+		lakeFormationConfig:           DefaultLakeFormationConfig(),
+		lightsailConfig:               DefaultLightsailConfig(),
+		macie2Config:                  DefaultMacie2Config(),
+		marketplaceConfig:             DefaultMarketplaceConfig(),
+		networkFirewallConfig:         DefaultNetworkFirewallConfig(),
+		oamConfig:                     DefaultOamConfig(),
+		paymentCryptographyConfig:     DefaultPaymentCryptographyConfig(),
+		ramConfig:                     DefaultRamConfig(),
+		rekognitionConfig:             DefaultRekognitionConfig(),
+		resourceExplorer2Config:       DefaultResourceExplorer2Config(),
+		resourceGroupsConfig:          DefaultResourceGroupsConfig(),
+		route53ResolverConfig:         DefaultRoute53ResolverConfig(),
+		rumConfig:                     DefaultRumConfig(),
+		s3TablesConfig:                DefaultS3TablesConfig(),
+		s3VectorsConfig:               DefaultS3VectorsConfig(),
+		securityHubConfig:             DefaultSecurityHubConfig(),
+		serviceCatalogConfig:          DefaultServiceCatalogConfig(),
+		ssoAdminConfig:                DefaultSsoAdminConfig(),
+		textractConfig:                DefaultTextractConfig(),
+		transcribeConfig:              DefaultTranscribeConfig(),
+		transferFamilyConfig:          DefaultTransferFamilyConfig(),
+		translateConfig:               DefaultTranslateConfig(),
+		wafV2Config:                   DefaultWafV2Config(),
+		xrayConfig:                    DefaultXrayConfig(),
+
 		image:   defaultImage,
 		envVars: make(map[string]string),
 		ports:   map[int]struct{}{flociPort: {}},
@@ -397,6 +594,7 @@ func (c *FlociContainer) WithDynamoDbConfig(cfg DynamoDbConfig) *FlociContainer 
 func (c *FlociContainer) WithEc2Config(cfg Ec2Config) *FlociContainer {
 	c.ec2Config = cfg
 	cfg.applyEnvVars(c)
+	c.refreshExposedPorts()
 	return c
 }
 
@@ -435,6 +633,7 @@ func (c *FlociContainer) WithElastiCacheConfig(cfg ElastiCacheConfig) *FlociCont
 func (c *FlociContainer) WithElbV2Config(cfg ElbV2Config) *FlociContainer {
 	c.elbV2Config = cfg
 	cfg.applyEnvVars(c)
+	c.refreshExposedPorts()
 	return c
 }
 
@@ -492,6 +691,7 @@ func (c *FlociContainer) WithLambdaConfig(cfg LambdaConfig) *FlociContainer {
 func (c *FlociContainer) WithMskConfig(cfg MskConfig) *FlociContainer {
 	c.mskConfig = cfg
 	cfg.applyEnvVars(c)
+	c.refreshExposedPorts()
 	return c
 }
 
@@ -617,6 +817,7 @@ func (c *FlociContainer) request() core.Request {
 		Image:            c.image,
 		Env:              env,
 		Ports:            ports,
+		Files:            c.files(),
 		DockerSocket:     c.dockerSocketOverride,
 		DedicatedNetwork: c.dedicatedNetwork,
 	}
@@ -649,6 +850,102 @@ func envOr(env map[string]string, key, fallback string) string {
 }
 
 func (c *FlociContainer) applyAllConfigs() {
+	c.batchConfig.applyEnvVars(c)
+	c.cloudFrontConfig.applyEnvVars(c)
+	c.amazonMqConfig.applyEnvVars(c)
+	c.kinesisAnalyticsConfig.applyEnvVars(c)
+	c.redshiftServerlessConfig.applyEnvVars(c)
+	c.serviceQuotasConfig.applyEnvVars(c)
+	c.mwaaConfig.applyEnvVars(c)
+	c.redshiftConfig.applyEnvVars(c)
+	c.redshiftDataConfig.applyEnvVars(c)
+	c.bedrockAgentCoreConfig.applyEnvVars(c)
+	c.documentDbConfig.applyEnvVars(c)
+	c.timestreamInfluxDbConfig.applyEnvVars(c)
+	c.pricingConfig.applyEnvVars(c)
+	c.verifiedPermissionsConfig.applyEnvVars(c)
+	c.codePipelineConfig.applyEnvVars(c)
+	c.emrServerlessConfig.applyEnvVars(c)
+	c.costExplorerConfig.applyEnvVars(c)
+	c.curConfig.applyEnvVars(c)
+	c.cloudTrailConfig.applyEnvVars(c)
+	c.organizationsConfig.applyEnvVars(c)
+	c.identityStoreConfig.applyEnvVars(c)
+	c.controlTowerConfig.applyEnvVars(c)
+	c.memoryDbConfig.applyEnvVars(c)
+	c.swfConfig.applyEnvVars(c)
+	c.codeArtifactConfig.applyEnvVars(c)
+	c.neptuneConfig.applyEnvVars(c)
+	c.sageMakerConfig.applyEnvVars(c)
+	c.signerConfig.applyEnvVars(c)
+	c.rdsDataConfig.applyEnvVars(c)
+	c.emrConfig.applyEnvVars(c)
+	c.bcmDataExportsConfig.applyEnvVars(c)
+	c.quickSightConfig.applyEnvVars(c)
+	c.cloudMapConfig.applyEnvVars(c)
+	c.cloudControlConfig.applyEnvVars(c)
+	c.dsqlConfig.applyEnvVars(c)
+	c.elbConfig.applyEnvVars(c)
+	c.iotConfig.applyEnvVars(c)
+	c.ssoOidcConfig.applyEnvVars(c)
+	c.backupConfig.applyEnvVars(c)
+	c.appSyncConfig.applyEnvVars(c)
+	c.route53Config.applyEnvVars(c)
+	c.applicationAutoScalingConfig.applyEnvVars(c)
+
+	c.accessAnalyzerConfig.applyEnvVars(c)
+	c.accountConfig.applyEnvVars(c)
+	c.appIntegrationsConfig.applyEnvVars(c)
+	c.apsConfig.applyEnvVars(c)
+	c.bcmPricingCalculatorConfig.applyEnvVars(c)
+	c.bedrockAgentCoreControlConfig.applyEnvVars(c)
+	c.bedrockConfig.applyEnvVars(c)
+	c.budgetsConfig.applyEnvVars(c)
+	c.cloudHsmV2Config.applyEnvVars(c)
+	c.codeGuruReviewerConfig.applyEnvVars(c)
+	c.cognitoIdentityConfig.applyEnvVars(c)
+	c.comprehendConfig.applyEnvVars(c)
+	c.configServiceConfig.applyEnvVars(c)
+	c.connectConfig.applyEnvVars(c)
+	c.controlCatalogConfig.applyEnvVars(c)
+	c.dataSyncConfig.applyEnvVars(c)
+	c.detectiveConfig.applyEnvVars(c)
+	c.dlmConfig.applyEnvVars(c)
+	c.dmsConfig.applyEnvVars(c)
+	c.ec2InstanceConnectConfig.applyEnvVars(c)
+	c.efsConfig.applyEnvVars(c)
+	c.elasticBeanstalkConfig.applyEnvVars(c)
+	c.eventBridgeV2Config.applyEnvVars(c)
+	c.fisConfig.applyEnvVars(c)
+	c.globalAcceleratorConfig.applyEnvVars(c)
+	c.guardDutyConfig.applyEnvVars(c)
+	c.inspector2Config.applyEnvVars(c)
+	c.iotDataConfig.applyEnvVars(c)
+	c.lakeFormationConfig.applyEnvVars(c)
+	c.lightsailConfig.applyEnvVars(c)
+	c.macie2Config.applyEnvVars(c)
+	c.marketplaceConfig.applyEnvVars(c)
+	c.networkFirewallConfig.applyEnvVars(c)
+	c.oamConfig.applyEnvVars(c)
+	c.paymentCryptographyConfig.applyEnvVars(c)
+	c.ramConfig.applyEnvVars(c)
+	c.rekognitionConfig.applyEnvVars(c)
+	c.resourceExplorer2Config.applyEnvVars(c)
+	c.resourceGroupsConfig.applyEnvVars(c)
+	c.route53ResolverConfig.applyEnvVars(c)
+	c.rumConfig.applyEnvVars(c)
+	c.s3TablesConfig.applyEnvVars(c)
+	c.s3VectorsConfig.applyEnvVars(c)
+	c.securityHubConfig.applyEnvVars(c)
+	c.serviceCatalogConfig.applyEnvVars(c)
+	c.ssoAdminConfig.applyEnvVars(c)
+	c.textractConfig.applyEnvVars(c)
+	c.transcribeConfig.applyEnvVars(c)
+	c.transferFamilyConfig.applyEnvVars(c)
+	c.translateConfig.applyEnvVars(c)
+	c.wafV2Config.applyEnvVars(c)
+	c.xrayConfig.applyEnvVars(c)
+
 	c.acmConfig.applyEnvVars(c)
 	c.apiGatewayConfig.applyEnvVars(c)
 	c.apiGatewayV2Config.applyEnvVars(c)
@@ -703,6 +1000,15 @@ func (c *FlociContainer) refreshExposedPorts() {
 	c.lambdaConfig.applyExposedPorts(c)
 	c.openSearchConfig.applyExposedPorts(c)
 	c.rdsConfig.applyExposedPorts(c)
+	c.mskConfig.applyExposedPorts(c)
+	c.ec2Config.applyExposedPorts(c)
+	c.elbV2Config.applyExposedPorts(c)
+	c.mwaaConfig.applyExposedPorts(c)
+	c.memoryDbConfig.applyExposedPorts(c)
+	c.neptuneConfig.applyExposedPorts(c)
+	c.dsqlConfig.applyExposedPorts(c)
+	c.iotConfig.applyExposedPorts(c)
+
 }
 
 // Container is a running Floci container. It embeds testcontainers.Container, as it always has,
