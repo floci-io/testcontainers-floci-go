@@ -804,8 +804,11 @@ func (c *FlociContainer) needsDockerSocket(env map[string]string) bool {
 
 // request is the builder's state as the core's start request.
 func (c *FlociContainer) request() core.Request {
-	ports := make([]int, 0, len(c.ports))
-	for port := range c.ports {
+	// IoT ports depend on the final environment; preserve other services sharing a port.
+	static := *c
+	static.refreshStaticExposedPorts()
+	ports := make([]int, 0, len(static.ports))
+	for port := range static.ports {
 		ports = append(ports, port)
 	}
 	env := maps.Clone(c.envVars)
@@ -813,13 +816,14 @@ func (c *FlociContainer) request() core.Request {
 		env[awsDescriptor.ResourceNamespaceEnv()] = core.NewNamespace()
 	}
 	return core.Request{
-		Descriptor:       awsDescriptor,
-		Image:            c.image,
-		Env:              env,
-		Ports:            ports,
-		Files:            c.files(),
-		DockerSocket:     c.dockerSocketOverride,
-		DedicatedNetwork: c.dedicatedNetwork,
+		Descriptor:           awsDescriptor,
+		Image:                c.image,
+		Env:                  env,
+		Ports:                ports,
+		PortsFromEnvironment: iotPortsFromEnvironment,
+		Files:                c.files(),
+		DockerSocket:         c.dockerSocketOverride,
+		DedicatedNetwork:     c.dedicatedNetwork,
 	}
 }
 
@@ -991,6 +995,11 @@ func (c *FlociContainer) applyAllConfigs() {
 }
 
 func (c *FlociContainer) refreshExposedPorts() {
+	c.refreshStaticExposedPorts()
+	c.iotConfig.applyExposedPorts(c)
+}
+
+func (c *FlociContainer) refreshStaticExposedPorts() {
 	// Rebuild from scratch so re-applying a config with an Expose flag turned
 	// off also removes the ports it previously added.
 	c.ports = map[int]struct{}{flociPort: {}}
@@ -1007,8 +1016,6 @@ func (c *FlociContainer) refreshExposedPorts() {
 	c.memoryDbConfig.applyExposedPorts(c)
 	c.neptuneConfig.applyExposedPorts(c)
 	c.dsqlConfig.applyExposedPorts(c)
-	c.iotConfig.applyExposedPorts(c)
-
 }
 
 // Container is a running Floci container. It embeds testcontainers.Container, as it always has,
@@ -1118,3 +1125,36 @@ func (s *Container) GetAccountID() string { return s.accountID }
 
 // GetAvailabilityZone returns the configured availability zone.
 func (s *Container) GetAvailabilityZone() string { return s.availabilityZone }
+
+// iotPortsFromEnvironment reflects generic WithEnv and request customizers as well as typed options.
+func iotPortsFromEnvironment(env map[string]string) ([]int, error) {
+	if strings.EqualFold(env["FLOCI_SERVICES_IOT_ENABLED"], "false") || strings.EqualFold(env["FLOCI_SERVICES_IOT_MQTT_ENABLED"], "false") {
+		return nil, nil
+	}
+	keys := []struct {
+		key      string
+		fallback int
+	}{{"FLOCI_SERVICES_IOT_MQTT_PORT", 1883}}
+	if strings.EqualFold(env["FLOCI_TLS_ENABLED"], "true") {
+		keys = append(keys, struct {
+			key      string
+			fallback int
+		}{"FLOCI_SERVICES_IOT_MQTT_TLS_PORT", 8883})
+	}
+	ports := make([]int, 0, len(keys))
+	for _, setting := range keys {
+		port := setting.fallback
+		if raw, ok := env[setting.key]; ok {
+			var err error
+			port, err = strconv.Atoi(raw)
+			if err != nil {
+				return nil, fmt.Errorf("%s: invalid TCP port %q", setting.key, raw)
+			}
+		}
+		if port < 1 || port > 65535 {
+			return nil, fmt.Errorf("%s: TCP port %d outside 1..65535", setting.key, port)
+		}
+		ports = append(ports, port)
+	}
+	return ports, nil
+}

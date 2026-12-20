@@ -43,7 +43,6 @@ func (c LambdaConfig) applyNestedSettings(t *FlociContainer) {
 		return
 	}
 	if c.HotReload != nil {
-		t.withEnv("FLOCI_SERVICES_LAMBDA_HOT_RELOAD_ENABLED", boolStr(c.HotReload.Enabled))
 		if len(c.HotReload.AllowedPaths) > 0 {
 			t.withEnv("FLOCI_SERVICES_LAMBDA_HOT_RELOAD_ALLOWED_PATHS", strings.Join(c.HotReload.AllowedPaths, ","))
 		}

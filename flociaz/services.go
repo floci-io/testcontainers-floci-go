@@ -99,9 +99,9 @@ func (c AppConfigConfig) applyEnvVars(t *builder) {
 
 // CosmosApiConfig configures one Cosmos DB API engine.
 type CosmosApiConfig struct {
+	Enabled bool
 	Image   string
 	Port    *int
-	Enabled bool
 }
 
 // CosmosConfig configures the Cosmos DB service. EngineStartup is "on-demand" (the default when
@@ -111,13 +111,13 @@ type CosmosConfig struct {
 	Enabled       bool
 	Mocked        bool
 	EngineStartup string
-	DefaultApi    string
 	Nosql         CosmosApiConfig
 	Mongodb       CosmosApiConfig
 	Postgresql    CosmosApiConfig
 	Cassandra     CosmosApiConfig
 	Gremlin       CosmosApiConfig
 	Table         CosmosApiConfig
+	DefaultApi    string
 }
 
 func DefaultCosmosConfig() CosmosConfig {
@@ -639,8 +639,8 @@ func (c SignalRConfig) applyEnvVars(t *builder) {
 // SqlConfig configures the Sql service. Use DefaultSqlConfig for emulator defaults.
 type SqlConfig struct {
 	Enabled               bool
-	DataPlaneProvider     SqlDataPlaneProvider
 	AcceptEula            string
+	DataPlaneProvider     SqlDataPlaneProvider
 	Image                 string
 	SaPassword            string
 	StartupTimeoutSeconds *int

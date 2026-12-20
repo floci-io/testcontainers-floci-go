@@ -271,15 +271,13 @@ func (c DynamoDbConfig) applyEnvVars(t *FlociContainer) {
 
 // Ec2Config configures the EC2 service.
 type Ec2Config struct {
-	AutoScaling         *Ec2AutoScalingConfig
-	AppPortsCount       *int
-	ImageCatalog        string
-	MockPublicAddresses string
-
-	Enabled  bool
-	Mock     bool
-	ImdsPort int
-
+	Enabled                         bool
+	Mock                            bool
+	ImdsPort                        int
+	AutoScaling                     *Ec2AutoScalingConfig
+	AppPortsCount                   *int
+	ImageCatalog                    string
+	MockPublicAddresses             string
 	SshPortRangeStart               *int
 	SshPortRangeEnd                 *int
 	PublishSecurityGroupPorts       *bool
@@ -305,12 +303,11 @@ type Ec2Config struct {
 }
 
 func DefaultEc2Config() Ec2Config {
-	return Ec2Config{AutoScaling: &Ec2AutoScalingConfig{Enabled: true}, AppPortsCount: value(10), MockPublicAddresses: "none", Enabled: true, Mock: false, ImdsPort: 9169,
+	return Ec2Config{AutoScaling: &Ec2AutoScalingConfig{Enabled: true}, MockPublicAddresses: "none", Enabled: true, Mock: false, ImdsPort: 9169,
 		SshPortRangeStart:               value[int](2200),
 		SshPortRangeEnd:                 value[int](2299),
 		PublishSecurityGroupPorts:       value[bool](true),
 		AppPortRangeStart:               value[int](30000),
-		MaxPublishedPortsPerInstance:    value[int](2),
 		SocatImage:                      "alpine/socat",
 		AwsFaithfulPrivateIp:            value[bool](false),
 		ReconcileContainersOnStartup:    value[bool](true),
@@ -558,11 +555,9 @@ func (c ElastiCacheConfig) applyExposedPorts(t *FlociContainer) {
 
 // ElbV2Config configures the ELBv2 service.
 type ElbV2Config struct {
-	ListenerPorts []int
-
-	Enabled bool
-	Mock    bool
-
+	Enabled                        bool
+	Mock                           bool
+	ListenerPorts                  []int
 	BackendKeepAlive               *bool
 	BackendKeepAliveTimeoutSeconds *int
 }
@@ -697,20 +692,18 @@ func (c KmsConfig) applyEnvVars(t *FlociContainer) {
 // LambdaConfig configures the Lambda service.
 // Set ExposeRuntimePorts=true and WithDedicatedNetwork() to invoke Lambdas from the host.
 type LambdaConfig struct {
-	HotReload      *LambdaHotReloadConfig
-	ReactiveS3Sync *LambdaReactiveS3SyncConfig
-	RuntimeImages  map[string]string
-
-	Enabled               bool
-	DefaultMemoryMb       int
-	DefaultTimeoutSeconds int
-	Ephemeral             bool
-	HotReloadEnabled      bool
-	RuntimeApiBasePort    int
-	RuntimeApiPortCount   int
-	ExposeRuntimePorts    bool
-	DockerNetwork         string
-
+	Enabled                       bool
+	DefaultMemoryMb               int
+	DefaultTimeoutSeconds         int
+	Ephemeral                     bool
+	HotReloadEnabled              bool
+	RuntimeApiBasePort            int
+	RuntimeApiPortCount           int
+	ExposeRuntimePorts            bool
+	DockerNetwork                 string
+	HotReload                     *LambdaHotReloadConfig
+	ReactiveS3Sync                *LambdaReactiveS3SyncConfig
+	RuntimeImages                 map[string]string
 	DurableSweepEnabled           *bool
 	DurableSweepIntervalSeconds   *int64
 	PollIntervalMs                *int
@@ -735,7 +728,7 @@ type LambdaConfig struct {
 }
 
 func DefaultLambdaConfig() LambdaConfig {
-	return LambdaConfig{HotReload: &LambdaHotReloadConfig{}, ReactiveS3Sync: &LambdaReactiveS3SyncConfig{Enabled: true},
+	return LambdaConfig{ReactiveS3Sync: &LambdaReactiveS3SyncConfig{Enabled: true},
 		Enabled:                      true,
 		DefaultMemoryMb:              128,
 		DefaultTimeoutSeconds:        3,
@@ -771,7 +764,11 @@ func (c LambdaConfig) applyEnvVars(t *FlociContainer) {
 	t.withEnv("FLOCI_SERVICES_LAMBDA_DEFAULT_MEMORY_MB", intStr(c.DefaultMemoryMb))
 	t.withEnv("FLOCI_SERVICES_LAMBDA_DEFAULT_TIMEOUT_SECONDS", intStr(c.DefaultTimeoutSeconds))
 	t.withEnv("FLOCI_SERVICES_LAMBDA_EPHEMERAL", boolStr(c.Ephemeral))
-	t.withEnv("FLOCI_SERVICES_LAMBDA_HOT_RELOAD_ENABLED", boolStr(c.HotReloadEnabled))
+	hotReload := c.HotReloadEnabled
+	if c.HotReload != nil {
+		hotReload = c.HotReload.Enabled
+	}
+	t.withEnv("FLOCI_SERVICES_LAMBDA_HOT_RELOAD_ENABLED", boolStr(hotReload))
 	t.withEnv("FLOCI_SERVICES_LAMBDA_RUNTIME_API_BASE_PORT", intStr(c.RuntimeApiBasePort))
 	if c.DockerNetwork != "" {
 		t.withEnv("FLOCI_SERVICES_LAMBDA_DOCKER_NETWORK", c.DockerNetwork)
@@ -788,11 +785,10 @@ func (c LambdaConfig) applyExposedPorts(t *FlociContainer) {
 
 // MskConfig configures the MSK (Managed Streaming for Kafka) service.
 type MskConfig struct {
-	KafkaHostPortsCount *int
-	Enabled             bool
-	Mock                bool
-	DefaultImage        string
-
+	Enabled                       bool
+	Mock                          bool
+	DefaultImage                  string
+	KafkaHostPortsCount           *int
 	KafkaHostPortBase             *int
 	BootstrapHostname             string
 	ScramReconciliationIntervalMs *int64
@@ -862,11 +858,10 @@ func (c OpenSearchConfig) applyExposedPorts(t *FlociContainer) {
 
 // PipesConfig configures the Pipes service.
 type PipesConfig struct {
-	KafkaRestBridgeHostPortsCount *int
 	Enabled                       bool
-
-	KafkaRestBridgeDefaultImage string
-	KafkaRestBridgeHostPortBase *int
+	KafkaRestBridgeHostPortsCount *int
+	KafkaRestBridgeDefaultImage   string
+	KafkaRestBridgeHostPortBase   *int
 }
 
 func DefaultPipesConfig() PipesConfig {
@@ -1093,12 +1088,10 @@ func (c SnsConfig) applyEnvVars(t *FlociContainer) {
 
 // SqsConfig configures the SQS service.
 type SqsConfig struct {
-	EndpointStrategy string
-
-	Enabled                  bool
-	DefaultVisibilityTimeout int
-	MaxMessageSize           int
-
+	Enabled                            bool
+	DefaultVisibilityTimeout           int
+	MaxMessageSize                     int
+	EndpointStrategy                   string
 	ClearFifoDeduplicationCacheOnPurge *bool
 	ReceiptHandleSecret                string
 	CloudwatchMetricsEnabled           *bool
@@ -1139,10 +1132,8 @@ func (c SsmConfig) applyEnvVars(t *FlociContainer) {
 
 // StepFunctionsConfig configures the Step Functions service.
 type StepFunctionsConfig struct {
-	MockConfig string
-
-	Enabled bool
-
+	Enabled            bool
+	MockConfig         string
 	AllowPlaintextHttp *bool
 	MockConfigFile     string
 	MaxWaitSeconds     *int

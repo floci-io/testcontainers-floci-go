@@ -1,9 +1,5 @@
 package flocioci
 
-import (
-	"strconv"
-)
-
 func boolStr(b bool) string {
 	if b {
 		return "true"
@@ -198,19 +194,19 @@ type PsqlConfig struct {
 	Enabled             bool
 	Mock                bool
 	Image               string
-	BasePort            int
-	PortsCount          int
-	ReadyTimeoutSeconds int
+	BasePort            *int
+	PortsCount          *int
+	ReadyTimeoutSeconds *int
 }
 
 func DefaultPsqlConfig() PsqlConfig {
-	return PsqlConfig{Enabled: true, Image: "postgres:{major}-alpine", BasePort: 15432, PortsCount: 10, ReadyTimeoutSeconds: 120}
+	return PsqlConfig{Enabled: true, Image: "postgres:{major}-alpine", BasePort: value(15432), PortsCount: value(10), ReadyTimeoutSeconds: value(120)}
 }
 
 func (c PsqlConfig) applyEnvVars(t *builder) {
 	t.applyService("PSQL", c.Enabled, setting{"MOCK", boolStr(c.Mock)},
 		setting{"IMAGE", c.Image},
-		setting{"BASE_PORT", strconv.Itoa(c.BasePort)},
-		setting{"MAX_PORT", strconv.Itoa(c.BasePort + c.PortsCount - 1)},
-		setting{"READY_TIMEOUT_SECONDS", strconv.Itoa(c.ReadyTimeoutSeconds)})
+		setting{"BASE_PORT", optionalInt(c.BasePort)},
+		setting{"MAX_PORT", maxPort(c.BasePort, c.PortsCount)},
+		setting{"READY_TIMEOUT_SECONDS", optionalInt(c.ReadyTimeoutSeconds)})
 }

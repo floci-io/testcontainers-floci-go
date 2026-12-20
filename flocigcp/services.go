@@ -267,9 +267,9 @@ func (c CloudBillingConfig) applyEnvVars(t *builder) { t.applyService("CLOUDBILL
 type BigQueryConfig struct {
 	Enabled                           bool
 	Mock                              bool
+	DuckURL                           string
 	UploadSessionIdleTimeoutSeconds   *int64
 	UploadSessionSweepIntervalSeconds *int64
-	DuckURL                           string
 	DuckCallbackURL                   string
 	DuckDefaultImage                  string
 }

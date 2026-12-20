@@ -32,3 +32,11 @@ then run both offline contract checks and the language's affected unit/SDK check
 baseline key simply to make a failing deletion check pass.
 
 The checksums detect inconsistent inventory edits; they are not signatures or an authenticity claim.
+
+## Go configuration compatibility
+
+Existing config field names and types remain available through keyed literals. These structs gained fields,
+so old unkeyed literals require migration; preserving field order cannot preserve their old arity. Use keyed
+literals or the Default constructors. The new OCI PSQL numeric settings are optional pointers, with non-nil
+values supplied by DefaultPsqlConfig. EC2 application-port capacity defaults remain unspecified so the
+emulator retains its own range and per-instance limit; they intentionally differ from the Java fixture.

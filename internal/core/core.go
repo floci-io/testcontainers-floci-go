@@ -149,13 +149,15 @@ func NewNamespace() string {
 
 // Request is what a cloud module hands the core to start one emulator.
 type Request struct {
-	Descriptor       Descriptor
-	Image            string
-	Env              map[string]string
-	Ports            []int
-	Files            []testcontainers.ContainerFile
-	DockerSocket     *bool // nil: detect from the final env; otherwise forced on or off
-	DedicatedNetwork bool
+	Descriptor Descriptor
+	Image      string
+	Env        map[string]string
+	Ports      []int
+	// PortsFromEnvironment supplies service ports after caller request customizers.
+	PortsFromEnvironment func(map[string]string) ([]int, error)
+	Files                []testcontainers.ContainerFile
+	DockerSocket         *bool // nil: detect from the final env; otherwise forced on or off
+	DedicatedNetwork     bool
 	// Control is the container's control-plane state, shared by its readiness waits and its
 	// Reset and TLS certificate calls. Run sets it; Options makes a fresh one when it is nil.
 	Control *ControlPlane
@@ -227,6 +229,26 @@ func (r Request) Options(network *testcontainers.DockerNetwork, customizers []te
 	finalEnv := map[string]string{}
 	opts = append(opts, testcontainers.CustomizeRequestOption(func(req *testcontainers.GenericContainerRequest) error {
 		req.Env = CompatibleEnvironment(req.Env)
+		if r.PortsFromEnvironment != nil {
+			ports, err := r.PortsFromEnvironment(req.Env)
+			if err != nil {
+				return err
+			}
+			for _, port := range ports {
+				tcp := fmt.Sprintf("%d/tcp", port)
+				bare := fmt.Sprint(port)
+				found := false
+				for _, existing := range req.ExposedPorts {
+					if existing == tcp || existing == bare {
+						found = true
+						break
+					}
+				}
+				if !found {
+					req.ExposedPorts = append(req.ExposedPorts, tcp)
+				}
+			}
+		}
 		if err := r.setHostSettings(req); err != nil {
 			return err
 		}

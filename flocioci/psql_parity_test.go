@@ -26,8 +26,8 @@ func TestRun_PsqlRealDatabaseAndDedicatedNetwork(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	cfg := flocioci.DefaultPsqlConfig()
-	cfg.BasePort = 25432
-	cfg.PortsCount = 2
+	*cfg.BasePort = 25432
+	*cfg.PortsCount = 2
 	c := run(t, flocioci.WithDedicatedNetwork(), flocioci.WithPsqlConfig(cfg), testcontainers.WithEnv(map[string]string{"FLOCI_OCI_DOCKER_ENDPOINT_MODE": "published"}))
 	provider := common.NewRawConfigurationProvider(c.GetTenancyID(), c.GetUserID(), c.GetRegion(), c.GetFingerprint(), c.GetPrivateKeyPEM(), nil)
 	network, err := ocicore.NewVirtualNetworkClientWithConfigurationProvider(provider)

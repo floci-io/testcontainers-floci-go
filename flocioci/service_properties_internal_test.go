@@ -4,9 +4,9 @@ import "testing"
 
 func TestPsqlRangeAndSocketSettings(t *testing.T) {
 	cfg := DefaultPsqlConfig()
-	cfg.BasePort = 25432
-	cfg.PortsCount = 3
-	cfg.ReadyTimeoutSeconds = 17
+	*cfg.BasePort = 25432
+	*cfg.PortsCount = 3
+	*cfg.ReadyTimeoutSeconds = 17
 	c := build(append(disableSocketServices(), WithPsqlConfig(cfg))...)
 	for key, want := range map[string]string{"BASE_PORT": "25432", "MAX_PORT": "25434", "READY_TIMEOUT_SECONDS": "17", "IMAGE": "postgres:{major}-alpine"} {
 		if got := c.envVars["FLOCI_OCI_SERVICES_PSQL_"+key]; got != want {

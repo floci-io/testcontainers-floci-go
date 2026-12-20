@@ -21,6 +21,14 @@ func TestAdditiveAWSDefaultsMatchJava(t *testing.T) {
 	}
 	c := newBuilder()
 	for key, want := range expected {
+		if key == "FLOCI_SERVICES_EC2_MAX_PUBLISHED_PORTS_PER_INSTANCE" {
+			// Pinned Java chooses2; Go deliberately leaves the new setting absent
+			// to retain the emulator default20 for existing callers.
+			if _, present := c.envVars[key]; present {
+				t.Fatal("default EC2 should retain emulator capacity")
+			}
+			continue
+		}
 		if got := c.envVars[key]; got != want {
 			t.Errorf("%s=%q want%q", key, got, want)
 		}
