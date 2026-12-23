@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.4.0](https://github.com/floci-io/testcontainers-floci-go/compare/v1.3.0...v1.4.0) (2026-12-23)
+
+
+### Features
+
+* expand typed service configuration across clouds ([#68](https://github.com/floci-io/testcontainers-floci-go/issues/68)) ([ff09b6e](https://github.com/floci-io/testcontainers-floci-go/commit/ff09b6ed92a21cfdd0b320d2eb975aeb1a9a6ab7))
+
+
+### Bug Fixes
+
+* **config:** preserve canonical settings and legacy overrides ([d4a5e8d](https://github.com/floci-io/testcontainers-floci-go/commit/d4a5e8d7a5e4802d306c414b870de3caba322a09))
+* **config:** reconcile aliases after Docker config modifiers ([c8ed4d9](https://github.com/floci-io/testcontainers-floci-go/commit/c8ed4d95ec41b65e1a0db09f5400c325da73b830))
+
 ## [1.3.0](https://github.com/floci-io/testcontainers-floci-go/compare/v1.2.0...v1.3.0) (2026-12-18)
 
 
