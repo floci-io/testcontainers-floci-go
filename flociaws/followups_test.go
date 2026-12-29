@@ -3,6 +3,7 @@ package flociaws_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/jackc/pgx/v5"
 	"net"
 	"net/url"
@@ -17,6 +18,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
+	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 	floci "github.com/floci-io/testcontainers-floci-go/flociaws"
 	"github.com/moby/moby/client"
 	"github.com/testcontainers/testcontainers-go"
@@ -155,11 +157,21 @@ func TestRun_RdsEndpointIsReachable(t *testing.T) {
 					if inspectErr != nil {
 						t.Fatal(inspectErr)
 					}
-					deleted, deleteErr := client.DeleteDBInstance(ctx, &rds.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String("endpoint-test"), SkipFinalSnapshot: aws.Bool(true)})
-					if deleteErr != nil {
+					if _, deleteErr := client.DeleteDBInstance(ctx, &rds.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String("endpoint-test"), SkipFinalSnapshot: aws.Bool(true)}); deleteErr != nil {
 						t.Fatal(deleteErr)
 					}
 					resourceDeleted = true
+					// The delete call answering is not proof: wait until the instance is gone.
+					deleted := false
+					for gone := time.Now().Add(30 * time.Second); !deleted; time.Sleep(500 * time.Millisecond) {
+						_, describeErr := client.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String("endpoint-test")})
+						var notFound *rdstypes.DBInstanceNotFoundFault
+						if errors.As(describeErr, &notFound) {
+							deleted = true
+						} else if time.Now().After(gone) {
+							t.Fatalf("RDS deletion did not complete (last error: %v)", describeErr)
+						}
+					}
 					if err = container.Terminate(ctx); err != nil {
 						t.Fatal(err)
 					}
@@ -168,7 +180,7 @@ func TestRun_RdsEndpointIsReachable(t *testing.T) {
 						t.Fatalf("remaining siblings=%d", remaining)
 					}
 					if output := os.Getenv("BEHAVIOR_RESULTS"); output != "" {
-						evidence := map[string]any{"schema": 1, "language": "go", "input_sha256": os.Getenv("BEHAVIOR_INPUT_SHA256"), "contract_sha256": os.Getenv("BEHAVIOR_CONTRACT_SHA256"), "results": []any{map[string]any{"case_id": "aws.rds.sql-lifecycle", "tier": "sdk", "status": "pass", "test_id": "github.com/floci-io/testcontainers-floci-go/flociaws/" + t.Name(), "observed": map[string]any{"query_value": marker, "created": created.DBInstance != nil && aws.ToString(created.DBInstance.DBInstanceIdentifier) == "endpoint-test", "deleted": deleted.DBInstance != nil, "siblings_after_stop": remaining, "advertised_endpoint_host_matches": aws.ToString(ep.Address) == host}, "runtime": map[string]string{"image": testImage, "image_id": inspected.Image}}}}
+						evidence := map[string]any{"schema": 1, "language": "go", "input_sha256": os.Getenv("BEHAVIOR_INPUT_SHA256"), "contract_sha256": os.Getenv("BEHAVIOR_CONTRACT_SHA256"), "results": []any{map[string]any{"case_id": "aws.rds.sql-lifecycle", "tier": "sdk", "status": "pass", "test_id": "github.com/floci-io/testcontainers-floci-go/flociaws/" + t.Name(), "observed": map[string]any{"query_value": marker, "created": created.DBInstance != nil && aws.ToString(created.DBInstance.DBInstanceIdentifier) == "endpoint-test", "deleted": deleted, "siblings_after_stop": remaining, "advertised_endpoint_host_matches": aws.ToString(ep.Address) == host}, "runtime": map[string]string{"image": testImage, "image_id": inspected.Image}}}}
 						data, e := json.Marshal(evidence)
 						if e != nil {
 							t.Fatal(e)

@@ -5,17 +5,54 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 
 	"github.com/testcontainers/testcontainers-go"
 )
 
+// normalizeJSON round-trips a value through JSON so observed and expected values compare alike.
+func normalizeJSON(t *testing.T, value any) any {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out any
+	if err = json.Unmarshal(data, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 func TestBehavioralContract(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "contract", "service-behavior.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var contract struct {
+		Cases map[string]struct {
+			Expected any `json:"expected"`
+		} `json:"cases"`
+	}
+	if err = json.Unmarshal(data, &contract); err != nil {
+		t.Fatal(err)
+	}
 	rows := []map[string]any{}
 	run := func(name, id string, f func(*testing.T) map[string]any) {
 		t.Run(name, func(t *testing.T) {
-			rows = append(rows, map[string]any{"case_id": id, "tier": "unit", "status": "pass", "test_id": "github.com/floci-io/testcontainers-floci-go/flociaws/" + t.Name(), "observed": f(t)})
+			spec, ok := contract.Cases[id]
+			if !ok {
+				t.Fatalf("case %s is not in the behavior contract", id)
+			}
+			observed := f(t)
+			status := "pass"
+			if got := normalizeJSON(t, observed); !reflect.DeepEqual(got, spec.Expected) {
+				status = "fail"
+				t.Errorf("%s observed %v, contract expects %v", id, got, spec.Expected)
+			}
+			rows = append(rows, map[string]any{"case_id": id, "tier": "unit", "status": status, "test_id": "github.com/floci-io/testcontainers-floci-go/flociaws/" + t.Name(), "observed": observed})
 		})
 	}
 	run("RDS", "aws.rds.range-lifecycle", func(t *testing.T) map[string]any {
