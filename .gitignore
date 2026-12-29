@@ -40,3 +40,6 @@ coverage.html
 
 .claude
 /local/
+
+# Behavioral test observations and native execution reports.
+/.behavior-results/

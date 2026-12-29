@@ -934,6 +934,10 @@ func (c RdsConfig) applyEnvVars(t *FlociContainer) {
 
 	t.withEnv("FLOCI_SERVICES_RDS_ENABLED", boolStr(c.Enabled))
 	t.withEnv("FLOCI_SERVICES_RDS_PROXY_BASE_PORT", intStr(c.ProxyBasePort))
+	delete(t.envVars, "FLOCI_SERVICES_RDS_PROXY_MAX_PORT")
+	if c.Enabled && c.ProxyBasePort > 0 && c.ProxyPortCount > 0 {
+		t.withEnv("FLOCI_SERVICES_RDS_PROXY_MAX_PORT", strconv.Itoa(c.ProxyBasePort+c.ProxyPortCount-1))
+	}
 	t.withEnv("FLOCI_SERVICES_RDS_DEFAULT_POSTGRES_IMAGE", c.DefaultPostgresImage)
 	t.withEnv("FLOCI_SERVICES_RDS_DEFAULT_MYSQL_IMAGE", c.DefaultMysqlImage)
 	t.withEnv("FLOCI_SERVICES_RDS_DEFAULT_MARIADB_IMAGE", c.DefaultMariadbImage)
@@ -946,7 +950,7 @@ func (c RdsConfig) applyEnvVars(t *FlociContainer) {
 }
 
 func (c RdsConfig) applyExposedPorts(t *FlociContainer) {
-	if c.ExposeProxyPorts {
+	if c.Enabled && c.ExposeProxyPorts {
 		for i := range c.ProxyPortCount {
 			t.withPort(c.ProxyBasePort + i)
 		}

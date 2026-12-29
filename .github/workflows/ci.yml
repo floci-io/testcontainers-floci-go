@@ -16,6 +16,7 @@ jobs:
         run: |
           python3 scripts/check-config-contract.py --self-test
           python3 scripts/check-service-parity.py --self-test
+          python3 scripts/check-service-behavior.py self-test
 
   lint:
     name: Build & vet
@@ -34,7 +35,20 @@ jobs:
         run: go vet ./...
 
       - name: Unit tests (no Docker)
-        run: go test -short ./...
+        run: >-
+          python3 scripts/check-service-behavior.py run
+          --language go --results .behavior-results/unit.json
+          --native .behavior-results/go.json --format go
+          --execute go test -json -short -count=1 ./...
+
+      - name: Preserve native behavioral evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: behavior-unit-go
+          path: .behavior-results/
+          include-hidden-files: true
+          if-no-files-found: ignore
 
   test:
     name: Tests (Go ${{ matrix.go-version }} / tc ${{ matrix.tc-version }})
@@ -68,3 +82,20 @@ jobs:
 
       - name: Run tests
         run: go test -v -timeout 15m ./...
+
+      - name: Verify the RDS SDK behavior against native test output
+        run: >-
+          python3 scripts/check-service-behavior.py run
+          --language go --tier sdk --require-case aws.rds.sql-lifecycle
+          --results .behavior-results/sdk.json --native .behavior-results/sdk-go.json --format go
+          --execute go test -json -count=1 -timeout=5m ./flociaws
+          -run '^TestRun_RdsEndpointIsReachable$'
+
+      - name: Preserve native behavioral evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: behavior-sdk-go-${{ matrix.go-version }}-${{ matrix.tc-version }}
+          path: .behavior-results/
+          include-hidden-files: true
+          if-no-files-found: ignore
