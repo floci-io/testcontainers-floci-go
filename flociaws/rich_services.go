@@ -728,6 +728,73 @@ func (c *FlociContainer) WithEmrServerlessConfig(cfg EmrServerlessConfig) *Floci
 	return c
 }
 
+// EmrContainersConfig configures EMR on EKS (EMRCONTAINERS). Use DefaultEmrContainersConfig for
+// reference defaults.
+type EmrContainersConfig struct {
+	Enabled bool
+	// JobRunDurationSeconds is how long a job run stays RUNNING in the immediate runner mode;
+	// 0 completes it as soon as it is submitted.
+	JobRunDurationSeconds *int
+	// RunnerMode is "immediate", which follows the job run states without running anything, or
+	// "docker", which runs each job run's Spark job in a container of its release's EMR on EKS
+	// image and needs the Docker socket.
+	RunnerMode string
+	// DockerNetwork is the Docker network the containers of the docker runner mode join.
+	DockerNetwork string
+	// ImageTemplate is the image a docker job run uses when it names no custom image, %s standing
+	// for its release's container image tag.
+	ImageTemplate string
+	// GatewayImageTemplate is the image a managed endpoint's Jupyter Enterprise Gateway and its
+	// kernels run in, in the docker runner mode, %s standing for the release's container image tag.
+	GatewayImageTemplate string
+	// ReconcileContainersOnStartup removes, in the docker runner mode, every EMR on EKS driver a
+	// previous run of the same Floci left on the Docker daemon before its first job run starts.
+	ReconcileContainersOnStartup *bool
+}
+
+func DefaultEmrContainersConfig() EmrContainersConfig {
+	return EmrContainersConfig{Enabled: true,
+		JobRunDurationSeconds:        value[int](0),
+		RunnerMode:                   "immediate",
+		ReconcileContainersOnStartup: value[bool](true),
+	}
+}
+
+func (c EmrContainersConfig) applyEnvVars(t *FlociContainer) {
+	t.withEnv("FLOCI_SERVICES_EMRCONTAINERS_ENABLED", boolStr(c.Enabled))
+	delete(t.envVars, "FLOCI_SERVICES_EMRCONTAINERS_JOB_RUN_DURATION_SECONDS")
+	if c.Enabled && optionalInt(c.JobRunDurationSeconds) != "" {
+		t.withEnv("FLOCI_SERVICES_EMRCONTAINERS_JOB_RUN_DURATION_SECONDS", optionalInt(c.JobRunDurationSeconds))
+	}
+	delete(t.envVars, "FLOCI_SERVICES_EMRCONTAINERS_RUNNER_MODE")
+	if c.Enabled && c.RunnerMode != "" {
+		t.withEnv("FLOCI_SERVICES_EMRCONTAINERS_RUNNER_MODE", c.RunnerMode)
+	}
+	delete(t.envVars, "FLOCI_SERVICES_EMRCONTAINERS_DOCKER_NETWORK")
+	if c.Enabled && c.DockerNetwork != "" {
+		t.withEnv("FLOCI_SERVICES_EMRCONTAINERS_DOCKER_NETWORK", c.DockerNetwork)
+	}
+	delete(t.envVars, "FLOCI_SERVICES_EMRCONTAINERS_IMAGE_TEMPLATE")
+	if c.Enabled && c.ImageTemplate != "" {
+		t.withEnv("FLOCI_SERVICES_EMRCONTAINERS_IMAGE_TEMPLATE", c.ImageTemplate)
+	}
+	delete(t.envVars, "FLOCI_SERVICES_EMRCONTAINERS_GATEWAY_IMAGE_TEMPLATE")
+	if c.Enabled && c.GatewayImageTemplate != "" {
+		t.withEnv("FLOCI_SERVICES_EMRCONTAINERS_GATEWAY_IMAGE_TEMPLATE", c.GatewayImageTemplate)
+	}
+	delete(t.envVars, "FLOCI_SERVICES_EMRCONTAINERS_RECONCILE_CONTAINERS_ON_STARTUP")
+	if c.Enabled && optionalBool(c.ReconcileContainersOnStartup) != "" {
+		t.withEnv("FLOCI_SERVICES_EMRCONTAINERS_RECONCILE_CONTAINERS_ON_STARTUP", optionalBool(c.ReconcileContainersOnStartup))
+	}
+}
+
+// WithEmrContainersConfig applies EMRCONTAINERS configuration.
+func (c *FlociContainer) WithEmrContainersConfig(cfg EmrContainersConfig) *FlociContainer {
+	c.emrContainersConfig = cfg
+	cfg.applyEnvVars(c)
+	return c
+}
+
 // CostExplorerConfig configures CE. Use DefaultCostExplorerConfig for reference defaults.
 type CostExplorerConfig struct {
 	Enabled          bool
@@ -1203,10 +1270,33 @@ type EmrConfig struct {
 	YarnNodeVcores                 int
 	YarnMaxWorkerNodes             int
 	ReconcileContainersOnStartup   bool
+	// PigEnabled adds Apache Pig, downloaded from PigUrls, to docker clusters whose
+	// Applications name Pig, and runs their Pig steps on it.
+	PigEnabled *bool
+	// PigUrls are where Floci downloads Apache Pig's binary distribution from, the first that answers.
+	PigUrls []string
+	// PigSha256 is the SHA-256 of the distribution PigUrls name.
+	PigSha256 string
+	// TrinoEnabled runs Trino's coordinator on docker clusters whose Applications name Trino.
+	TrinoEnabled *bool
+	// TrinoImage is the image Trino runs from, %s standing for the release's Trino version.
+	TrinoImage string
+	// TrinoMemoryMb is the memory, in MiB, of the container Trino runs in.
+	TrinoMemoryMb *int
 }
 
 func DefaultEmrConfig() EmrConfig {
-	return EmrConfig{Enabled: true, DefaultReleaseLabel: "emr-7.5.0", RunnerMode: "immediate", YarnNodeMemoryMb: 4096, YarnNodeVcores: 4, YarnMaxWorkerNodes: 4, ReconcileContainersOnStartup: true}
+	return EmrConfig{Enabled: true, DefaultReleaseLabel: "emr-7.5.0", RunnerMode: "immediate", YarnNodeMemoryMb: 4096, YarnNodeVcores: 4, YarnMaxWorkerNodes: 4, ReconcileContainersOnStartup: true,
+		PigEnabled: value[bool](false),
+		PigUrls: []string{
+			"https://dlcdn.apache.org/pig/pig-0.18.0/pig-0.18.0.tar.gz",
+			"https://archive.apache.org/dist/pig/pig-0.18.0/pig-0.18.0.tar.gz",
+		},
+		PigSha256:     "6845adb936a3c3bcc71451765953cae4103e410ba2f6c5a47cc9becade0a434a",
+		TrinoEnabled:  value[bool](false),
+		TrinoImage:    "trinodb/trino:%s",
+		TrinoMemoryMb: value[int](2048),
+	}
 }
 
 func (c EmrConfig) applyEnvVars(t *FlociContainer) {
@@ -1258,6 +1348,30 @@ func (c EmrConfig) applyEnvVars(t *FlociContainer) {
 	delete(t.envVars, "FLOCI_SERVICES_EMR_RECONCILE_CONTAINERS_ON_STARTUP")
 	if c.Enabled && boolStr(c.ReconcileContainersOnStartup) != "" {
 		t.withEnv("FLOCI_SERVICES_EMR_RECONCILE_CONTAINERS_ON_STARTUP", boolStr(c.ReconcileContainersOnStartup))
+	}
+	delete(t.envVars, "FLOCI_SERVICES_EMR_PIG_ENABLED")
+	if c.Enabled && optionalBool(c.PigEnabled) != "" {
+		t.withEnv("FLOCI_SERVICES_EMR_PIG_ENABLED", optionalBool(c.PigEnabled))
+	}
+	delete(t.envVars, "FLOCI_SERVICES_EMR_PIG_URLS")
+	if c.Enabled && len(c.PigUrls) > 0 {
+		t.withEnv("FLOCI_SERVICES_EMR_PIG_URLS", strings.Join(c.PigUrls, ","))
+	}
+	delete(t.envVars, "FLOCI_SERVICES_EMR_PIG_SHA256")
+	if c.Enabled && c.PigSha256 != "" {
+		t.withEnv("FLOCI_SERVICES_EMR_PIG_SHA256", c.PigSha256)
+	}
+	delete(t.envVars, "FLOCI_SERVICES_EMR_TRINO_ENABLED")
+	if c.Enabled && optionalBool(c.TrinoEnabled) != "" {
+		t.withEnv("FLOCI_SERVICES_EMR_TRINO_ENABLED", optionalBool(c.TrinoEnabled))
+	}
+	delete(t.envVars, "FLOCI_SERVICES_EMR_TRINO_IMAGE")
+	if c.Enabled && c.TrinoImage != "" {
+		t.withEnv("FLOCI_SERVICES_EMR_TRINO_IMAGE", c.TrinoImage)
+	}
+	delete(t.envVars, "FLOCI_SERVICES_EMR_TRINO_MEMORY_MB")
+	if c.Enabled && optionalInt(c.TrinoMemoryMb) != "" {
+		t.withEnv("FLOCI_SERVICES_EMR_TRINO_MEMORY_MB", optionalInt(c.TrinoMemoryMb))
 	}
 
 }
@@ -1382,10 +1496,35 @@ type DsqlConfig struct {
 	EndpointSuffix string
 	Image          string
 	DockerNetwork  string
+	// Backend is where cluster databases live: DsqlBackendDocker ("docker") runs a PostgreSQL
+	// container per cluster and needs the Docker socket; DsqlBackendExternal ("external") uses
+	// one PostgreSQL server that already runs, set with ExternalHost and the other External fields.
+	Backend string
+	// ExternalHost is the host of the external backend's PostgreSQL server; required with that backend.
+	ExternalHost string
+	// ExternalPort is the port of the external backend's PostgreSQL server.
+	ExternalPort *int
+	// ExternalDatabase is the maintenance database Floci connects to on the external server.
+	ExternalDatabase string
+	// ExternalUsername is the role Floci connects to the external server as; it must be a superuser.
+	ExternalUsername string
+	// ExternalPassword is the password of ExternalUsername; empty when the server trusts the connection.
+	ExternalPassword string
 }
 
+// Values of DsqlConfig.Backend.
+const (
+	DsqlBackendDocker   = "docker"
+	DsqlBackendExternal = "external"
+)
+
 func DefaultDsqlConfig() DsqlConfig {
-	return DsqlConfig{Enabled: true, Port: 5432, EndpointSuffix: "localhost.floci.io", Image: "postgres:16-alpine"}
+	return DsqlConfig{Enabled: true, Port: 5432, EndpointSuffix: "localhost.floci.io", Image: "postgres:16-alpine",
+		Backend:          DsqlBackendDocker,
+		ExternalPort:     value[int](5432),
+		ExternalDatabase: "postgres",
+		ExternalUsername: "postgres",
+	}
 }
 
 func (c DsqlConfig) applyEnvVars(t *FlociContainer) {
@@ -1409,6 +1548,30 @@ func (c DsqlConfig) applyEnvVars(t *FlociContainer) {
 	delete(t.envVars, "FLOCI_SERVICES_DSQL_DOCKER_NETWORK")
 	if c.Enabled && c.DockerNetwork != "" {
 		t.withEnv("FLOCI_SERVICES_DSQL_DOCKER_NETWORK", c.DockerNetwork)
+	}
+	delete(t.envVars, "FLOCI_SERVICES_DSQL_BACKEND")
+	if c.Enabled && c.Backend != "" {
+		t.withEnv("FLOCI_SERVICES_DSQL_BACKEND", c.Backend)
+	}
+	delete(t.envVars, "FLOCI_SERVICES_DSQL_EXTERNAL_HOST")
+	if c.Enabled && c.ExternalHost != "" {
+		t.withEnv("FLOCI_SERVICES_DSQL_EXTERNAL_HOST", c.ExternalHost)
+	}
+	delete(t.envVars, "FLOCI_SERVICES_DSQL_EXTERNAL_PORT")
+	if c.Enabled && optionalInt(c.ExternalPort) != "" {
+		t.withEnv("FLOCI_SERVICES_DSQL_EXTERNAL_PORT", optionalInt(c.ExternalPort))
+	}
+	delete(t.envVars, "FLOCI_SERVICES_DSQL_EXTERNAL_DATABASE")
+	if c.Enabled && c.ExternalDatabase != "" {
+		t.withEnv("FLOCI_SERVICES_DSQL_EXTERNAL_DATABASE", c.ExternalDatabase)
+	}
+	delete(t.envVars, "FLOCI_SERVICES_DSQL_EXTERNAL_USERNAME")
+	if c.Enabled && c.ExternalUsername != "" {
+		t.withEnv("FLOCI_SERVICES_DSQL_EXTERNAL_USERNAME", c.ExternalUsername)
+	}
+	delete(t.envVars, "FLOCI_SERVICES_DSQL_EXTERNAL_PASSWORD")
+	if c.Enabled && c.ExternalPassword != "" {
+		t.withEnv("FLOCI_SERVICES_DSQL_EXTERNAL_PASSWORD", c.ExternalPassword)
 	}
 
 }

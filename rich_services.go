@@ -174,6 +174,17 @@ func WithEmrServerlessConfig(cfg EmrServerlessConfig) Option {
 	return flociaws.WithEmrServerlessConfig(cfg)
 }
 
+// Deprecated: use flociaws.EmrContainersConfig.
+type EmrContainersConfig = flociaws.EmrContainersConfig
+
+// Deprecated: use flociaws.DefaultEmrContainersConfig.
+func DefaultEmrContainersConfig() EmrContainersConfig { return flociaws.DefaultEmrContainersConfig() }
+
+// Deprecated: use flociaws.WithEmrContainersConfig.
+func WithEmrContainersConfig(cfg EmrContainersConfig) Option {
+	return flociaws.WithEmrContainersConfig(cfg)
+}
+
 // Deprecated: use flociaws.CostExplorerConfig.
 type CostExplorerConfig = flociaws.CostExplorerConfig
 

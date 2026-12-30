@@ -182,13 +182,21 @@ func (c CloudWatchLogsConfig) applyEnvVars(t *FlociContainer) {
 // CloudWatchMetricsConfig configures the CloudWatch Metrics service.
 type CloudWatchMetricsConfig struct {
 	Enabled bool
+
+	// MaxStoredDatapoints bounds the datapoints kept per account in each namespace a service
+	// publishes by itself, such as AWS/SQS; the oldest go first. 0 or less keeps them all.
+	MaxStoredDatapoints *int
 }
 
 func DefaultCloudWatchMetricsConfig() CloudWatchMetricsConfig {
-	return CloudWatchMetricsConfig{Enabled: true}
+	return CloudWatchMetricsConfig{Enabled: true,
+		MaxStoredDatapoints: value[int](100000),
+	}
 }
 
 func (c CloudWatchMetricsConfig) applyEnvVars(t *FlociContainer) {
+	c.applyAdditionalEnvVars(t)
+
 	t.withEnv("FLOCI_SERVICES_CLOUDWATCHMETRICS_ENABLED", boolStr(c.Enabled))
 }
 
@@ -250,6 +258,23 @@ type DynamoDbConfig struct {
 	LocalConnectTimeoutSeconds   *int
 	LocalRequestTimeoutSeconds   *int
 	LatestRestorableLagSeconds   *int
+	// StreamShardCount is the number of open shards in each stream of the native engine.
+	StreamShardCount *int
+	// StreamShardRolloverSeconds is how long a stream shard stays open before a child shard
+	// takes its keys; 0 keeps shards open.
+	StreamShardRolloverSeconds *int64
+	// StreamIteratorExpiryEnabled expires a shard iterator 15 minutes after it is returned, as AWS does.
+	StreamIteratorExpiryEnabled *bool
+	// StreamRetentionEnabled keeps stream records, and closed shards, for 24 hours as AWS does.
+	StreamRetentionEnabled *bool
+	// StreamMaxRecords is the most records a stream of the native engine keeps across its shards.
+	StreamMaxRecords *int
+	// TransactionConflictsEnabled emulates the transaction conflicts DynamoDB reports under
+	// contention. Native backend only.
+	TransactionConflictsEnabled *bool
+	// RandomizeAttributeOrder returns attributes and map keys in a new order on each call, where
+	// AWS does; false keeps the stored order. Native backend only.
+	RandomizeAttributeOrder *bool
 }
 
 func DefaultDynamoDbConfig() DynamoDbConfig {
@@ -260,6 +285,13 @@ func DefaultDynamoDbConfig() DynamoDbConfig {
 		LocalConnectTimeoutSeconds:   value[int](2),
 		LocalRequestTimeoutSeconds:   value[int](10),
 		LatestRestorableLagSeconds:   value[int](300),
+		StreamShardCount:             value[int](1),
+		StreamShardRolloverSeconds:   value[int64](0),
+		StreamIteratorExpiryEnabled:  value[bool](false),
+		StreamRetentionEnabled:       value[bool](false),
+		StreamMaxRecords:             value[int](1000),
+		TransactionConflictsEnabled:  value[bool](false),
+		RandomizeAttributeOrder:      value[bool](true),
 	}
 }
 
@@ -358,6 +390,10 @@ type EcrConfig struct {
 	DockerNetwork         string
 	TlsUri                *bool
 	PreferLocalImages     *bool
+	// LifecycleSweepEnabled runs the background sweep that applies repository lifecycle policies.
+	LifecycleSweepEnabled *bool
+	// LifecycleSweepIntervalSeconds is how often the lifecycle sweep runs.
+	LifecycleSweepIntervalSeconds *int64
 }
 
 func DefaultEcrConfig() EcrConfig {
@@ -371,6 +407,9 @@ func DefaultEcrConfig() EcrConfig {
 		UriStyle:              "hostname",
 		TlsUri:                value[bool](false),
 		PreferLocalImages:     value[bool](true),
+
+		LifecycleSweepEnabled:         value[bool](true),
+		LifecycleSweepIntervalSeconds: value[int64](60),
 	}
 }
 
@@ -410,6 +449,9 @@ type EcsConfig struct {
 	DynamicAwsvpcHostPorts        *bool
 	HostPortBindAddress           string
 	AllowPrivilegedContainers     *bool
+	// SharedTaskNetwork gives the containers of an awsvpc task one network namespace, so they
+	// reach each other on localhost as on Fargate.
+	SharedTaskNetwork *bool
 }
 
 func DefaultEcsConfig() EcsConfig {
@@ -427,6 +469,7 @@ func DefaultEcsConfig() EcsConfig {
 		DynamicAwsvpcHostPorts:        value[bool](false),
 		HostPortBindAddress:           "127.0.0.1",
 		AllowPrivilegedContainers:     value[bool](false),
+		SharedTaskNetwork:             value[bool](false),
 	}
 }
 
@@ -467,6 +510,16 @@ type EksConfig struct {
 	VpcRouteProgramming *bool
 	NodeInstanceType    string
 	EndpointHost        string
+	// BlockStorageProvisionerImage is the local-path provisioner image that serves EKS Auto
+	// Mode block storage.
+	BlockStorageProvisionerImage string
+	// BlockStorageHelperImage is the image of the helper pods the block storage provisioner runs.
+	BlockStorageHelperImage string
+	// VpcPodNetwork gives pods addresses from IPv4 /28 prefixes of their node's subnet.
+	VpcPodNetwork *bool
+	// VpcPodPrefixes is how many /28 prefixes a node holds with VpcPodNetwork; Floci refuses
+	// to start unless it is between 1 and 16 while the VPC pod network is on.
+	VpcPodPrefixes *int
 }
 
 func DefaultEksConfig() EksConfig {
@@ -490,6 +543,11 @@ func DefaultEksConfig() EksConfig {
 		PodIdentityWebhook:  value[bool](true),
 		EmbeddedDns:         value[bool](true),
 		VpcRouteProgramming: value[bool](true),
+
+		BlockStorageProvisionerImage: "rancher/local-path-provisioner:v0.0.35",
+		BlockStorageHelperImage:      "rancher/mirrored-library-busybox:1.37.0",
+		VpcPodNetwork:                value[bool](false),
+		VpcPodPrefixes:               value[int](2),
 	}
 }
 
@@ -525,6 +583,11 @@ type ElastiCacheConfig struct {
 	DefaultMemcachedImage   string
 	DockerNetwork           string
 	ClusterAnnounceHostname string
+	// ShellLessBackend starts and snapshots Redis and Valkey replication groups the way an
+	// image with no shell and no CLI needs. Never inferred from the image name.
+	ShellLessBackend *bool
+	// ShellLessBackendDbfilename is the snapshot file the server loads from its data directory.
+	ShellLessBackendDbfilename string
 }
 
 func DefaultElastiCacheConfig() ElastiCacheConfig {
@@ -534,6 +597,9 @@ func DefaultElastiCacheConfig() ElastiCacheConfig {
 		ProxyBasePort:         6379,
 		ProxyPortCount:        21,
 		DefaultMemcachedImage: "memcached:1.6",
+
+		ShellLessBackend:           value[bool](false),
+		ShellLessBackendDbfilename: "dump.rdb",
 	}
 }
 
@@ -560,12 +626,23 @@ type ElbV2Config struct {
 	ListenerPorts                  []int
 	BackendKeepAlive               *bool
 	BackendKeepAliveTimeoutSeconds *int
+	// AlbZoneRule is the minimum-zone policy for Application Load Balancer subnets:
+	// ElbV2AlbZoneRuleAws ("aws") requires two Availability Zones as AWS does,
+	// ElbV2AlbZoneRuleAllowSingleZone ("allow-single-zone") permits one.
+	AlbZoneRule string
 }
+
+// Values of ElbV2Config.AlbZoneRule.
+const (
+	ElbV2AlbZoneRuleAws             = "aws"
+	ElbV2AlbZoneRuleAllowSingleZone = "allow-single-zone"
+)
 
 func DefaultElbV2Config() ElbV2Config {
 	return ElbV2Config{Enabled: true, Mock: false,
 		BackendKeepAlive:               value[bool](true),
 		BackendKeepAliveTimeoutSeconds: value[int](60),
+		AlbZoneRule:                    ElbV2AlbZoneRuleAws,
 	}
 }
 
@@ -618,12 +695,21 @@ type GlueConfig struct {
 
 	JobRunDurationSeconds     *int
 	CrawlerRunDurationSeconds *int
+	// RunnerMode is how a Spark (glueetl) job run executes: "immediate" runs no script,
+	// "docker" runs it in a container of Image, which needs the Docker socket.
+	RunnerMode string
+	// Image is the image a docker job run uses.
+	Image string
+	// DockerNetwork is the Docker network a docker job run's container joins.
+	DockerNetwork string
 }
 
 func DefaultGlueConfig() GlueConfig {
 	return GlueConfig{Enabled: true,
 		JobRunDurationSeconds:     value[int](0),
 		CrawlerRunDurationSeconds: value[int](0),
+		RunnerMode:                "immediate",
+		Image:                     "public.ecr.aws/glue/aws-glue-libs:5",
 	}
 }
 
@@ -640,11 +726,19 @@ type IamConfig struct {
 
 	SeedDeployerPrincipal *bool
 	AccountAlias          string
+	// SeedDeployerAccessKeyId is the access key ID of the seeded deployer's key. The default
+	// "floci" is shorter than IAM's 16 characters, so the key cannot be deleted or updated;
+	// Floci refuses to start with any other value outside 16 to 128 word characters.
+	SeedDeployerAccessKeyId string
+	// PartnerPermissionBoundariesPath is the container path of a JSON file with the permissions
+	// boundaries AWS registers for a delegation partner. The file must exist in the container.
+	PartnerPermissionBoundariesPath string
 }
 
 func DefaultIamConfig() IamConfig {
 	return IamConfig{Enabled: true, EnforcementEnabled: false,
-		SeedDeployerPrincipal: value[bool](false),
+		SeedDeployerPrincipal:   value[bool](false),
+		SeedDeployerAccessKeyId: "floci",
 	}
 }
 
@@ -907,6 +1001,12 @@ type RdsConfig struct {
 	AuroraAutoPauseEnabled           *bool
 	AuroraResumeDelayMillis          *int
 	ExportStagingBucket              string
+	// AdvertiseRequestedPort makes Describe* report the Port a client requested instead of the
+	// proxy port; the proxy still listens in the proxy port range.
+	AdvertiseRequestedPort *bool
+	// EndpointsInVpc serves DB instances, clusters and proxies in a Docker-backed VPC at their
+	// own addresses there.
+	EndpointsInVpc *bool
 }
 
 func DefaultRdsConfig() RdsConfig {
@@ -926,6 +1026,8 @@ func DefaultRdsConfig() RdsConfig {
 		AuroraAutoPauseEnabled:           value[bool](true),
 		AuroraResumeDelayMillis:          value[int](0),
 		ExportStagingBucket:              "floci-rds-export-staging",
+		AdvertiseRequestedPort:           value[bool](false),
+		EndpointsInVpc:                   value[bool](false),
 	}
 }
 
@@ -980,6 +1082,9 @@ type S3Config struct {
 	LifecycleSweepEnabled         *bool
 	LifecycleSweepIntervalSeconds *int64
 	RestoreCompletionDelaySeconds *int64
+	// RegionRedirect answers a SigV4 request signed for a Region other than its bucket's with
+	// 301 PermanentRedirect, as AWS does; false serves every bucket from every Region.
+	RegionRedirect *bool
 }
 
 func DefaultS3Config() S3Config {
@@ -989,6 +1094,7 @@ func DefaultS3Config() S3Config {
 		LifecycleSweepEnabled:         value[bool](true),
 		LifecycleSweepIntervalSeconds: value[int64](60),
 		RestoreCompletionDelaySeconds: value[int64](0),
+		RegionRedirect:                value[bool](true),
 	}
 }
 

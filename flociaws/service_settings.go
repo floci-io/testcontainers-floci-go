@@ -13,6 +13,10 @@ func (c ElbV2Config) applyAdditionalEnvVars(t *FlociContainer) {
 	if c.Enabled && optionalInt(c.BackendKeepAliveTimeoutSeconds) != "" {
 		t.withEnv("FLOCI_SERVICES_ELBV2_BACKEND_KEEP_ALIVE_TIMEOUT_SECONDS", optionalInt(c.BackendKeepAliveTimeoutSeconds))
 	}
+	delete(t.envVars, "FLOCI_SERVICES_ELBV2_ALB_ZONE_RULE")
+	if c.Enabled && c.AlbZoneRule != "" {
+		t.withEnv("FLOCI_SERVICES_ELBV2_ALB_ZONE_RULE", c.AlbZoneRule)
+	}
 }
 
 func (c ApiGatewayConfig) applyAdditionalEnvVars(t *FlociContainer) {
@@ -58,6 +62,34 @@ func (c DynamoDbConfig) applyAdditionalEnvVars(t *FlociContainer) {
 	delete(t.envVars, "FLOCI_SERVICES_DYNAMODB_LATEST_RESTORABLE_LAG_SECONDS")
 	if c.Enabled && optionalInt(c.LatestRestorableLagSeconds) != "" {
 		t.withEnv("FLOCI_SERVICES_DYNAMODB_LATEST_RESTORABLE_LAG_SECONDS", optionalInt(c.LatestRestorableLagSeconds))
+	}
+	delete(t.envVars, "FLOCI_SERVICES_DYNAMODB_STREAM_SHARD_COUNT")
+	if c.Enabled && optionalInt(c.StreamShardCount) != "" {
+		t.withEnv("FLOCI_SERVICES_DYNAMODB_STREAM_SHARD_COUNT", optionalInt(c.StreamShardCount))
+	}
+	delete(t.envVars, "FLOCI_SERVICES_DYNAMODB_STREAM_SHARD_ROLLOVER_SECONDS")
+	if c.Enabled && optionalInt64(c.StreamShardRolloverSeconds) != "" {
+		t.withEnv("FLOCI_SERVICES_DYNAMODB_STREAM_SHARD_ROLLOVER_SECONDS", optionalInt64(c.StreamShardRolloverSeconds))
+	}
+	delete(t.envVars, "FLOCI_SERVICES_DYNAMODB_STREAM_ITERATOR_EXPIRY_ENABLED")
+	if c.Enabled && optionalBool(c.StreamIteratorExpiryEnabled) != "" {
+		t.withEnv("FLOCI_SERVICES_DYNAMODB_STREAM_ITERATOR_EXPIRY_ENABLED", optionalBool(c.StreamIteratorExpiryEnabled))
+	}
+	delete(t.envVars, "FLOCI_SERVICES_DYNAMODB_STREAM_RETENTION_ENABLED")
+	if c.Enabled && optionalBool(c.StreamRetentionEnabled) != "" {
+		t.withEnv("FLOCI_SERVICES_DYNAMODB_STREAM_RETENTION_ENABLED", optionalBool(c.StreamRetentionEnabled))
+	}
+	delete(t.envVars, "FLOCI_SERVICES_DYNAMODB_STREAM_MAX_RECORDS")
+	if c.Enabled && optionalInt(c.StreamMaxRecords) != "" {
+		t.withEnv("FLOCI_SERVICES_DYNAMODB_STREAM_MAX_RECORDS", optionalInt(c.StreamMaxRecords))
+	}
+	delete(t.envVars, "FLOCI_SERVICES_DYNAMODB_TRANSACTION_CONFLICTS_ENABLED")
+	if c.Enabled && optionalBool(c.TransactionConflictsEnabled) != "" {
+		t.withEnv("FLOCI_SERVICES_DYNAMODB_TRANSACTION_CONFLICTS_ENABLED", optionalBool(c.TransactionConflictsEnabled))
+	}
+	delete(t.envVars, "FLOCI_SERVICES_DYNAMODB_RANDOMIZE_ATTRIBUTE_ORDER")
+	if c.Enabled && optionalBool(c.RandomizeAttributeOrder) != "" {
+		t.withEnv("FLOCI_SERVICES_DYNAMODB_RANDOMIZE_ATTRIBUTE_ORDER", optionalBool(c.RandomizeAttributeOrder))
 	}
 }
 
@@ -111,6 +143,14 @@ func (c ElastiCacheConfig) applyAdditionalEnvVars(t *FlociContainer) {
 	if c.Enabled && c.ClusterAnnounceHostname != "" {
 		t.withEnv("FLOCI_SERVICES_ELASTICACHE_CLUSTER_ANNOUNCE_HOSTNAME", c.ClusterAnnounceHostname)
 	}
+	delete(t.envVars, "FLOCI_SERVICES_ELASTICACHE_SHELL_LESS_BACKEND")
+	if c.Enabled && optionalBool(c.ShellLessBackend) != "" {
+		t.withEnv("FLOCI_SERVICES_ELASTICACHE_SHELL_LESS_BACKEND", optionalBool(c.ShellLessBackend))
+	}
+	delete(t.envVars, "FLOCI_SERVICES_ELASTICACHE_SHELL_LESS_BACKEND_DBFILENAME")
+	if c.Enabled && c.ShellLessBackendDbfilename != "" {
+		t.withEnv("FLOCI_SERVICES_ELASTICACHE_SHELL_LESS_BACKEND_DBFILENAME", c.ShellLessBackendDbfilename)
+	}
 }
 
 func (c SesConfig) applyAdditionalEnvVars(t *FlociContainer) {
@@ -144,6 +184,14 @@ func (c IamConfig) applyAdditionalEnvVars(t *FlociContainer) {
 	delete(t.envVars, "FLOCI_SERVICES_IAM_ACCOUNT_ALIAS")
 	if c.Enabled && c.AccountAlias != "" {
 		t.withEnv("FLOCI_SERVICES_IAM_ACCOUNT_ALIAS", c.AccountAlias)
+	}
+	delete(t.envVars, "FLOCI_SERVICES_IAM_SEED_DEPLOYER_ACCESS_KEY_ID")
+	if c.Enabled && c.SeedDeployerAccessKeyId != "" {
+		t.withEnv("FLOCI_SERVICES_IAM_SEED_DEPLOYER_ACCESS_KEY_ID", c.SeedDeployerAccessKeyId)
+	}
+	delete(t.envVars, "FLOCI_SERVICES_IAM_PARTNER_PERMISSION_BOUNDARIES_PATH")
+	if c.Enabled && c.PartnerPermissionBoundariesPath != "" {
+		t.withEnv("FLOCI_SERVICES_IAM_PARTNER_PERMISSION_BOUNDARIES_PATH", c.PartnerPermissionBoundariesPath)
 	}
 }
 
@@ -240,6 +288,14 @@ func (c EcrConfig) applyAdditionalEnvVars(t *FlociContainer) {
 	if c.Enabled && optionalBool(c.PreferLocalImages) != "" {
 		t.withEnv("FLOCI_SERVICES_ECR_PREFER_LOCAL_IMAGES", optionalBool(c.PreferLocalImages))
 	}
+	delete(t.envVars, "FLOCI_SERVICES_ECR_LIFECYCLE_SWEEP_ENABLED")
+	if c.Enabled && optionalBool(c.LifecycleSweepEnabled) != "" {
+		t.withEnv("FLOCI_SERVICES_ECR_LIFECYCLE_SWEEP_ENABLED", optionalBool(c.LifecycleSweepEnabled))
+	}
+	delete(t.envVars, "FLOCI_SERVICES_ECR_LIFECYCLE_SWEEP_INTERVAL_SECONDS")
+	if c.Enabled && optionalInt64(c.LifecycleSweepIntervalSeconds) != "" {
+		t.withEnv("FLOCI_SERVICES_ECR_LIFECYCLE_SWEEP_INTERVAL_SECONDS", optionalInt64(c.LifecycleSweepIntervalSeconds))
+	}
 }
 
 func (c EksConfig) applyAdditionalEnvVars(t *FlociContainer) {
@@ -310,6 +366,22 @@ func (c EksConfig) applyAdditionalEnvVars(t *FlociContainer) {
 	delete(t.envVars, "FLOCI_SERVICES_EKS_ENDPOINT_HOST")
 	if c.Enabled && c.EndpointHost != "" {
 		t.withEnv("FLOCI_SERVICES_EKS_ENDPOINT_HOST", c.EndpointHost)
+	}
+	delete(t.envVars, "FLOCI_SERVICES_EKS_BLOCK_STORAGE_PROVISIONER_IMAGE")
+	if c.Enabled && c.BlockStorageProvisionerImage != "" {
+		t.withEnv("FLOCI_SERVICES_EKS_BLOCK_STORAGE_PROVISIONER_IMAGE", c.BlockStorageProvisionerImage)
+	}
+	delete(t.envVars, "FLOCI_SERVICES_EKS_BLOCK_STORAGE_HELPER_IMAGE")
+	if c.Enabled && c.BlockStorageHelperImage != "" {
+		t.withEnv("FLOCI_SERVICES_EKS_BLOCK_STORAGE_HELPER_IMAGE", c.BlockStorageHelperImage)
+	}
+	delete(t.envVars, "FLOCI_SERVICES_EKS_VPC_POD_NETWORK")
+	if c.Enabled && optionalBool(c.VpcPodNetwork) != "" {
+		t.withEnv("FLOCI_SERVICES_EKS_VPC_POD_NETWORK", optionalBool(c.VpcPodNetwork))
+	}
+	delete(t.envVars, "FLOCI_SERVICES_EKS_VPC_POD_PREFIXES")
+	if c.Enabled && optionalInt(c.VpcPodPrefixes) != "" {
+		t.withEnv("FLOCI_SERVICES_EKS_VPC_POD_PREFIXES", optionalInt(c.VpcPodPrefixes))
 	}
 }
 
@@ -471,6 +543,14 @@ func (c RdsConfig) applyAdditionalEnvVars(t *FlociContainer) {
 	if c.Enabled && c.ExportStagingBucket != "" {
 		t.withEnv("FLOCI_SERVICES_RDS_EXPORT_STAGING_BUCKET", c.ExportStagingBucket)
 	}
+	delete(t.envVars, "FLOCI_SERVICES_RDS_ADVERTISE_REQUESTED_PORT")
+	if c.Enabled && optionalBool(c.AdvertiseRequestedPort) != "" {
+		t.withEnv("FLOCI_SERVICES_RDS_ADVERTISE_REQUESTED_PORT", optionalBool(c.AdvertiseRequestedPort))
+	}
+	delete(t.envVars, "FLOCI_SERVICES_RDS_ENDPOINTS_IN_VPC")
+	if c.Enabled && optionalBool(c.EndpointsInVpc) != "" {
+		t.withEnv("FLOCI_SERVICES_RDS_ENDPOINTS_IN_VPC", optionalBool(c.EndpointsInVpc))
+	}
 }
 
 func (c S3Config) applyAdditionalEnvVars(t *FlociContainer) {
@@ -493,6 +573,10 @@ func (c S3Config) applyAdditionalEnvVars(t *FlociContainer) {
 	delete(t.envVars, "FLOCI_SERVICES_S3_RESTORE_COMPLETION_DELAY_SECONDS")
 	if c.Enabled && optionalInt64(c.RestoreCompletionDelaySeconds) != "" {
 		t.withEnv("FLOCI_SERVICES_S3_RESTORE_COMPLETION_DELAY_SECONDS", optionalInt64(c.RestoreCompletionDelaySeconds))
+	}
+	delete(t.envVars, "FLOCI_SERVICES_S3_REGION_REDIRECT")
+	if c.Enabled && optionalBool(c.RegionRedirect) != "" {
+		t.withEnv("FLOCI_SERVICES_S3_REGION_REDIRECT", optionalBool(c.RegionRedirect))
 	}
 }
 
@@ -586,6 +670,10 @@ func (c EcsConfig) applyAdditionalEnvVars(t *FlociContainer) {
 	if c.Enabled && optionalBool(c.AllowPrivilegedContainers) != "" {
 		t.withEnv("FLOCI_SERVICES_ECS_ALLOW_PRIVILEGED_CONTAINERS", optionalBool(c.AllowPrivilegedContainers))
 	}
+	delete(t.envVars, "FLOCI_SERVICES_ECS_SHARED_TASK_NETWORK")
+	if c.Enabled && optionalBool(c.SharedTaskNetwork) != "" {
+		t.withEnv("FLOCI_SERVICES_ECS_SHARED_TASK_NETWORK", optionalBool(c.SharedTaskNetwork))
+	}
 }
 
 func (c KinesisConfig) applyAdditionalEnvVars(t *FlociContainer) {
@@ -622,6 +710,18 @@ func (c GlueConfig) applyAdditionalEnvVars(t *FlociContainer) {
 	delete(t.envVars, "FLOCI_SERVICES_GLUE_CRAWLER_RUN_DURATION_SECONDS")
 	if c.Enabled && optionalInt(c.CrawlerRunDurationSeconds) != "" {
 		t.withEnv("FLOCI_SERVICES_GLUE_CRAWLER_RUN_DURATION_SECONDS", optionalInt(c.CrawlerRunDurationSeconds))
+	}
+	delete(t.envVars, "FLOCI_SERVICES_GLUE_RUNNER_MODE")
+	if c.Enabled && c.RunnerMode != "" {
+		t.withEnv("FLOCI_SERVICES_GLUE_RUNNER_MODE", c.RunnerMode)
+	}
+	delete(t.envVars, "FLOCI_SERVICES_GLUE_IMAGE")
+	if c.Enabled && c.Image != "" {
+		t.withEnv("FLOCI_SERVICES_GLUE_IMAGE", c.Image)
+	}
+	delete(t.envVars, "FLOCI_SERVICES_GLUE_DOCKER_NETWORK")
+	if c.Enabled && c.DockerNetwork != "" {
+		t.withEnv("FLOCI_SERVICES_GLUE_DOCKER_NETWORK", c.DockerNetwork)
 	}
 }
 
@@ -727,5 +827,12 @@ func (c LambdaConfig) applyAdditionalEnvVars(t *FlociContainer) {
 	delete(t.envVars, "FLOCI_SERVICES_LAMBDA_CONTAINER_DRAIN_TIMEOUT_SECONDS")
 	if c.Enabled && optionalInt(c.ContainerDrainTimeoutSeconds) != "" {
 		t.withEnv("FLOCI_SERVICES_LAMBDA_CONTAINER_DRAIN_TIMEOUT_SECONDS", optionalInt(c.ContainerDrainTimeoutSeconds))
+	}
+}
+
+func (c CloudWatchMetricsConfig) applyAdditionalEnvVars(t *FlociContainer) {
+	delete(t.envVars, "FLOCI_SERVICES_CLOUDWATCHMETRICS_MAX_STORED_DATAPOINTS")
+	if c.Enabled && optionalInt(c.MaxStoredDatapoints) != "" {
+		t.withEnv("FLOCI_SERVICES_CLOUDWATCHMETRICS_MAX_STORED_DATAPOINTS", optionalInt(c.MaxStoredDatapoints))
 	}
 }

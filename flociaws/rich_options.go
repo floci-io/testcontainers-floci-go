@@ -78,6 +78,11 @@ func WithEmrServerlessConfig(cfg EmrServerlessConfig) Option {
 	return func(c *FlociContainer) { c.WithEmrServerlessConfig(cfg) }
 }
 
+// WithEmrContainersConfig applies EMRCONTAINERS configuration.
+func WithEmrContainersConfig(cfg EmrContainersConfig) Option {
+	return func(c *FlociContainer) { c.WithEmrContainersConfig(cfg) }
+}
+
 // WithCostExplorerConfig applies CE configuration.
 func WithCostExplorerConfig(cfg CostExplorerConfig) Option {
 	return func(c *FlociContainer) { c.WithCostExplorerConfig(cfg) }
