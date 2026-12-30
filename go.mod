@@ -11,6 +11,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.2
 	github.com/aws/aws-sdk-go-v2/service/dynamodb v1.76.2
 	github.com/aws/aws-sdk-go-v2/service/ecr v1.72.2
+	github.com/aws/aws-sdk-go-v2/service/emrcontainers v1.56.2
 	github.com/aws/aws-sdk-go-v2/service/lambda v1.122.1
 	github.com/aws/aws-sdk-go-v2/service/rds v1.139.1
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.2
