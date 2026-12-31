@@ -630,8 +630,9 @@ no certificate, so `GetTLSCertificate` reports it as not available.
 The module mounts the host Docker socket while an enabled service needs a sibling container:
 
 - Lambda, ECR, ElastiCache, CodeBuild, Neptune, Redshift, CodeArtifact, SageMaker and Pipes require it while enabled.
-- Athena, AmazonMQ, Kinesis Analytics, MWAA, DocumentDB, Timestream for InfluxDB, MemoryDB, DSQL, EC2, ECS, EKS, MSK, OpenSearch and RDS require it while enabled and `Mock` is false.
-- Batch, EMR and EMR Serverless require it when `RUNNER_MODE=docker`.
+- Athena, AmazonMQ, Kinesis Analytics, MWAA, DocumentDB, Timestream for InfluxDB, MemoryDB, EC2, ECS, EKS, MSK, OpenSearch and RDS require it while enabled and `Mock` is false.
+- DSQL requires it while enabled, `Mock` is false and its `BACKEND` is `docker` (the default); the external backend does not need it.
+- Batch, EMR, EMR Serverless, EMR on EKS (EMR Containers) and Glue require it when `RUNNER_MODE=docker`.
 - Verified Permissions requires it when no external `CEDAR_URL` is configured.
 - AppSync requires it when no external `GRAPHQL_URL` is configured, or its JavaScript runtime is enabled without an external `JS_RUNTIME_URL`.
 

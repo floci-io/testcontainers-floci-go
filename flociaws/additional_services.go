@@ -406,13 +406,25 @@ func (c *FlociContainer) WithEventBridgeV2Config(cfg EventBridgeV2Config) *Floci
 }
 
 // FisConfig configures the Fis service.
-type FisConfig struct{ Enabled bool }
+type FisConfig struct {
+	Enabled bool
+
+	// InjectApiAnyService lets the aws:fis:inject-api-* actions take any service namespace
+	// instead of only the ec2 and kinesis ones AWS supports.
+	InjectApiAnyService *bool
+}
 
 // DefaultFisConfig returns the Java reference default.
-func DefaultFisConfig() FisConfig { return FisConfig{Enabled: true} }
+func DefaultFisConfig() FisConfig {
+	return FisConfig{Enabled: true, InjectApiAnyService: value[bool](false)}
+}
 
 func (c FisConfig) applyEnvVars(t *FlociContainer) {
 	t.withEnv("FLOCI_SERVICES_FIS_ENABLED", boolStr(c.Enabled))
+	delete(t.envVars, "FLOCI_SERVICES_FIS_INJECT_API_ANY_SERVICE")
+	if c.Enabled && optionalBool(c.InjectApiAnyService) != "" {
+		t.withEnv("FLOCI_SERVICES_FIS_INJECT_API_ANY_SERVICE", optionalBool(c.InjectApiAnyService))
+	}
 }
 
 // WithFisConfig applies Fis service configuration.

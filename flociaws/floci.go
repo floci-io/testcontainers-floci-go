@@ -62,7 +62,10 @@ var awsDescriptor = core.Descriptor{
 	HostSettings: []core.HostSetting{{Token: "RDS", Setting: "ENDPOINT_HOST"}},
 	// Services that spawn sibling containers, mirroring requiresDockerSocket() in the Java module.
 	SocketServices: []core.SocketService{
-		{Token: "BATCH", Needs: needsDockerRunner}, {Token: "AMAZONMQ", Mockable: true}, {Token: "KINESIS_ANALYTICS", Mockable: true}, {Token: "MWAA", Mockable: true}, {Token: "REDSHIFT"}, {Token: "DOCDB", Mockable: true}, {Token: "TIMESTREAM_INFLUXDB", Mockable: true}, {Token: "VERIFIEDPERMISSIONS", Needs: func(setting func(string) string) bool { return setting("CEDAR_URL") == "" }}, {Token: "MEMORYDB", Mockable: true}, {Token: "CODEARTIFACT"}, {Token: "SAGEMAKER"}, {Token: "DSQL", Mockable: true}, {Token: "APPSYNC", Needs: func(setting func(string) string) bool {
+		{Token: "BATCH", Needs: needsDockerRunner}, {Token: "AMAZONMQ", Mockable: true}, {Token: "KINESIS_ANALYTICS", Mockable: true}, {Token: "MWAA", Mockable: true}, {Token: "REDSHIFT"}, {Token: "DOCDB", Mockable: true}, {Token: "TIMESTREAM_INFLUXDB", Mockable: true}, {Token: "VERIFIEDPERMISSIONS", Needs: func(setting func(string) string) bool { return setting("CEDAR_URL") == "" }}, {Token: "MEMORYDB", Mockable: true}, {Token: "CODEARTIFACT"}, {Token: "SAGEMAKER"}, {Token: "DSQL", Mockable: true, Needs: func(setting func(string) string) bool {
+			backend := strings.TrimSpace(setting("BACKEND"))
+			return backend == "" || strings.EqualFold(backend, DsqlBackendDocker)
+		}}, {Token: "APPSYNC", Needs: func(setting func(string) string) bool {
 			return setting("GRAPHQL_URL") == "" || (!strings.EqualFold(setting("JS_RUNTIME_ENABLED"), "false") && setting("JS_RUNTIME_URL") == "")
 		}},
 		{Token: "ATHENA", Mockable: true},
@@ -74,6 +77,8 @@ var awsDescriptor = core.Descriptor{
 		{Token: "ELASTICACHE"},
 		{Token: "EMR", Needs: needsDockerRunner},
 		{Token: "EMRSERVERLESS", Needs: needsDockerRunner},
+		{Token: "EMRCONTAINERS", Needs: needsDockerRunner},
+		{Token: "GLUE", Needs: needsDockerRunner},
 		{Token: "LAMBDA"},
 		{Token: "MSK", Mockable: true},
 		{Token: "NEPTUNE"},
@@ -106,6 +111,7 @@ type FlociContainer struct {
 	verifiedPermissionsConfig    VerifiedPermissionsConfig
 	codePipelineConfig           CodePipelineConfig
 	emrServerlessConfig          EmrServerlessConfig
+	emrContainersConfig          EmrContainersConfig
 	costExplorerConfig           CostExplorerConfig
 	curConfig                    CurConfig
 	cloudTrailConfig             CloudTrailConfig
@@ -265,6 +271,7 @@ func newBuilder() *FlociContainer {
 		verifiedPermissionsConfig:    DefaultVerifiedPermissionsConfig(),
 		codePipelineConfig:           DefaultCodePipelineConfig(),
 		emrServerlessConfig:          DefaultEmrServerlessConfig(),
+		emrContainersConfig:          DefaultEmrContainersConfig(),
 		costExplorerConfig:           DefaultCostExplorerConfig(),
 		curConfig:                    DefaultCurConfig(),
 		cloudTrailConfig:             DefaultCloudTrailConfig(),
@@ -870,6 +877,7 @@ func (c *FlociContainer) applyAllConfigs() {
 	c.verifiedPermissionsConfig.applyEnvVars(c)
 	c.codePipelineConfig.applyEnvVars(c)
 	c.emrServerlessConfig.applyEnvVars(c)
+	c.emrContainersConfig.applyEnvVars(c)
 	c.costExplorerConfig.applyEnvVars(c)
 	c.curConfig.applyEnvVars(c)
 	c.cloudTrailConfig.applyEnvVars(c)
